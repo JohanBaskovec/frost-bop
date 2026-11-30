@@ -318,8 +318,12 @@ enum {
     INPUT_LEFT = 1 << ACTION_LEFT, INPUT_RIGHT = 1 << ACTION_RIGHT, INPUT_UP = 1 << ACTION_UP,
     INPUT_DOWN = 1 << ACTION_DOWN, INPUT_FIRE = 1 << ACTION_FIRE, INPUT_ENTER = 1 << ACTION_ENTER,
     INPUT_ESCAPE = 1 << ACTION_ESCAPE,
+    INPUT_ALL = (1 << INPUT_ACTIONS) - 1,
 };
-uint8_t input_read(int player);   /* player 0, 1, or 2 (the cheat's keys) */
+/* What player 0, 1, or 2 (the cheat's keys) is pressing. In an online game,
+ * players 0 and 1 are the two sides' input (net.c), and 2 presses nothing. */
+uint8_t input_read(int player);
+uint8_t input_read_local(int player);   /* this computer's keys and gamepads, online or not */
 void controls_load(void);   /* the save directory's controls.json, if there is one */
 
 /* gfx.c */
@@ -344,6 +348,7 @@ void tile_draw_mapped(const uint16_t *map, const int16_t *table, int width, int 
 void rng_seed(uint64_t seed);
 uint32_t rng_next(void);
 int rng_below(int n);   /* 0 .. n - 1, each as likely (n >= 1) */
+uint64_t rng_state(void);   /* (for game_state_hash) */
 static inline int32_t ftol(double x) {
     if (!(x > -9223372036854775808.0 && x < 9223372036854775808.0)) return 0;
     return (int32_t)(int64_t)x;
@@ -405,3 +410,48 @@ void draw_player(Player *pl, int p);
 void draw_pops(void);                     /* and moves them on */
 void draw_sparkles_and_popups(void);
 void draw_hud(int num_players, int level);
+
+/* net.c: online play, the two players' games in lockstep */
+enum {
+    NET_OFF,          /* not online */
+    NET_CONNECTING,   /* to the room */
+    NET_WAITING,      /* in the room (net_code()): waiting for the other player, or the start */
+    NET_READY,        /* started: the online game can begin (net_game_begin) */
+    NET_PLAYING,      /* in the online game */
+    NET_ENDED,        /* over before its time: net_end_reason() says why */
+};
+enum {
+    NET_END_NONE, NET_END_UNAVAILABLE /* no online play here */, NET_END_NOT_FOUND /* no such room */,
+    NET_END_FULL /* the room has two players */, NET_END_LEFT /* the other player left */,
+    NET_END_LOST /* the connection was lost */, NET_END_DESYNC /* the two games differ */,
+    NET_END_PROTOCOL /* a message that makes no sense */,
+};
+enum { NET_BATCH = 2, NET_HASH_PERIOD = 60 };
+int net_state(void);
+int net_end_reason(void);
+const char *net_code(void);   /* the room's code (NET_WAITING on) */
+int net_role(void);           /* 0: created the room (player 1); 1: joined it (player 2) */
+int net_level(void), net_difficulty(void), net_delay(void);
+bool net_playing(void);
+bool net_waiting(void);       /* playing, but waiting for the other player's input */
+void net_create(int level, int difficulty);   /* a new room */
+void net_join(const char *code);
+void net_leave(void);                          /* back to NET_OFF */
+/* The online game (main.c, game.c): it begins with the players and settings
+ * of the room; before each of its frames, net_frame_begin (false: wait, don't
+ * run the frame); after, net_frame_end. */
+void net_game_begin(void);
+void net_game_end(void);
+bool net_frame_begin(void);
+void net_frame_end(void);
+uint8_t net_input(int player);   /* player 0 or 1's input for this frame */
+uint64_t net_level_seed(void);   /* the random seed for the next level, the same on both sides */
+/* From the platform layer, between frames: */
+void net_on_room(int role, const char *code, int level, int difficulty);
+void net_on_start(uint32_t seed, int delay);
+void net_on_data(const uint8_t *data, int n);
+void net_on_closed(int why);                   /* NET_END_* */
+
+/* game.c: a hash of everything that decides how the game goes on (not
+ * what's only drawn), to check that two online games are the same */
+uint32_t game_state_hash(void);

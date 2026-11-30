@@ -33,3 +33,5 @@ int rng_below(int n) {
     }
     return (int)(m >> 32);
 }
+
+uint64_t rng_state(void) { return state; }

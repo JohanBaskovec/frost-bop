@@ -55,12 +55,22 @@ bool game_frame(void) {
         case MENU:
             if (menu_step() == STEP_WAIT) return true;
             program.phase = g_session.quit == 0 ? PLAY : QUIT;
+            if (program.phase == PLAY && net_state() == NET_READY) net_game_begin();   /* an online game */
             break;
-        case PLAY:
-            if (game_step() == STEP_WAIT) return true;
+        case PLAY: {
+            /* online, a frame runs once both players' input for it is here */
+            if (!net_frame_begin()) {
+                pump_messages();
+                return true;
+            }
+            Step step = game_step();
+            net_frame_end();
+            if (step == STEP_WAIT) return true;
+            net_game_end();
             g_session.quit = 0;
             program.phase = MENU;
             break;
+        }
         case QUIT:
             video_shutdown();
             sound_shutdown();

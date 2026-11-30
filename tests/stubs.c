@@ -46,6 +46,38 @@ void sound_play(int sound, bool loop) {
     if (sound >= 0 && sound < 16) stub_sound_plays[sound]++;
 }
 
+/* ------------------------------------------------- online (net.c's needs) */
+uint32_t stub_state_hash;              /* what game_state_hash returns */
+uint32_t game_state_hash(void) { return stub_state_hash; }
+
+bool stub_net_available = true;
+char stub_net_path[128];               /* the last net_platform_connect */
+int stub_net_connects, stub_net_closes;
+uint8_t stub_net_sent[64][16];         /* net_platform_send's messages, oldest first */
+int stub_net_sent_len[64], stub_net_sent_n;
+
+bool net_platform_available(void) { return stub_net_available; }
+void net_platform_connect(const char *path) {
+    stub_net_connects++;
+    snprintf(stub_net_path, sizeof stub_net_path, "%s", path);
+}
+void net_platform_send(const uint8_t *data, int n) {
+    if (stub_net_sent_n >= 64 || n > 16) {
+        fprintf(stderr, "test: too many or too long online messages\n");
+        abort();
+    }
+    memcpy(stub_net_sent[stub_net_sent_n], data, (size_t)n);
+    stub_net_sent_len[stub_net_sent_n++] = n;
+}
+void net_platform_close(void) { stub_net_closes++; }
+
+void stub_net_reset(void) {
+    stub_state_hash = 0;
+    stub_net_available = true;
+    stub_net_path[0] = 0;
+    stub_net_connects = stub_net_closes = stub_net_sent_n = 0;
+}
+
 /* ----------------------------------------------------- message boxes */
 char stub_last_message[1024];
 int stub_messages;

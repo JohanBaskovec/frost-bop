@@ -7,6 +7,7 @@
  * background redrawn, then all sprites are drawn on top. */
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "game.h"
 
@@ -456,6 +457,7 @@ Step game_step(void) {
         switch (game.phase) {
         case START:
             game.round = (Round){ .num_players = g_session.num_players };
+            if (net_playing()) memset(g_world.players, 0, sizeof g_world.players);   /* (nothing left from earlier games) */
             sound_load(g_level_sounds);
             for (int p = 0; p < 2; p++) {
                 g_world.players[p].lives = START_LIVES;
@@ -471,7 +473,7 @@ Step game_step(void) {
                 r->level = 0;
                 if (++g_session.difficulty > 2) g_session.difficulty = 2;
             }
-            rng_seed((uint64_t)clock_ms());
+            rng_seed(net_playing() ? net_level_seed() : (uint64_t)clock_ms());
             if (g_session.difficulty >= 0 && g_session.difficulty < 4) {
                 g_world.game_speed = difficulties[g_session.difficulty].speed;
                 r->ufo_delay = difficulties[g_session.difficulty].ufo_delay;
@@ -507,4 +509,33 @@ Step game_step(void) {
             return STEP_DONE;
         }
     }
+}
+
+/* ------------------------------------------------------------- the hash */
+/* FNV-1a over the bytes of each thing that decides how play goes on. Structs
+ * with padding go field by field. */
+static uint32_t hash_bytes(uint32_t h, const void *p, size_t n) {
+    for (const uint8_t *b = p; n--; b++) h = (h ^ *b) * 16777619u;
+    return h;
+}
+#define HASH(h, v) ((h) = hash_bytes((h), &(v), sizeof (v)))
+
+uint32_t game_state_hash(void) {
+    uint32_t h = 2166136261u;
+    const Round *r = &game.round;
+    HASH(h, r->num_players), HASH(h, r->level), HASH(h, r->next_level), HASH(h, r->no_ufo), HASH(h, r->ufo_delay);
+    HASH(h, r->cleared), HASH(h, r->end), HASH(h, game.phase);
+    uint64_t rng = rng_state();
+    HASH(h, rng);
+    HASH(h, g_world.balls), HASH(h, g_world.shots), HASH(h, g_world.bonuses), HASH(h, g_world.ufo);   /* (no padding) */
+    HASH(h, g_world.game_speed), HASH(h, g_world.bounce_speed), HASH(h, g_world.password_timer);
+    HASH(h, g_session.difficulty), HASH(h, g_session.quit);
+    for (int p = 0; p < 2; p++) {
+        const Player *pl = &g_world.players[p];
+        HASH(h, pl->state), HASH(h, pl->anim), HASH(h, pl->score), HASH(h, pl->x), HASH(h, pl->y), HASH(h, pl->dir);
+        HASH(h, pl->bonus_timer), HASH(h, pl->shot_kind), HASH(h, pl->active_shots), HASH(h, pl->max_shots);
+        HASH(h, pl->laser), HASH(h, pl->shot_ids), HASH(h, pl->lives), HASH(h, pl->dead), HASH(h, pl->shield);
+        HASH(h, pl->dying), HASH(h, pl->fall_y), HASH(h, pl->fall_vy), HASH(h, pl->fire_latch), HASH(h, pl->hit);
+    }
+    return h;
 }

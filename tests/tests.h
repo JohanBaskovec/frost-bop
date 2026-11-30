@@ -128,6 +128,26 @@ void png_broken_files_are_rejected(void);
 void shipped_pictures_decode(void);
 void png_load_keeps_alpha(void);
 void keyed_blit_blends_see_through_pixels(void);
+void net_create_and_join_connect_to_their_rooms(void);
+void net_without_online_play_ends_at_once(void);
+void net_room_refusals_end_with_their_reason(void);
+void net_online_game_uses_the_rooms_settings_then_the_menus_again(void);
+void net_game_end_does_nothing_offline(void);
+void net_first_frames_run_without_the_other_players_input(void);
+void net_local_input_is_sent_for_a_later_frame_two_at_a_time(void);
+void net_input_is_read_once_per_frame_while_waiting(void);
+void net_host_is_player_1_and_guest_player_2(void);
+void net_no_cheat_keys_online(void);
+void net_input_from_before_the_game_begins_is_kept(void);
+void net_input_out_of_order_ends_the_game(void);
+void net_input_too_far_ahead_ends_the_game(void);
+void net_nonsense_message_ends_the_game(void);
+void net_matching_hashes_go_on_and_different_ones_end_the_game(void);
+void net_other_player_leaving_ends_the_game(void);
+void net_their_game_ending_first_on_the_same_frame_is_normal(void);
+void net_their_game_ending_before_ours_is_a_desync(void);
+void net_waiting_too_long_means_the_connection_is_lost(void);
+void net_level_seeds_are_the_rooms_seed_and_a_count(void);
 
 #define TEST_LIST \
     /* test_objects.c */ \
@@ -258,4 +278,25 @@ void keyed_blit_blends_see_through_pixels(void);
     T(shipped_pictures_decode) \
     T(png_load_keeps_alpha) \
     T(keyed_blit_blends_see_through_pixels) \
+    /* test_net.c */ \
+    T(net_create_and_join_connect_to_their_rooms) \
+    T(net_without_online_play_ends_at_once) \
+    T(net_room_refusals_end_with_their_reason) \
+    T(net_online_game_uses_the_rooms_settings_then_the_menus_again) \
+    T(net_game_end_does_nothing_offline) \
+    T(net_first_frames_run_without_the_other_players_input) \
+    T(net_local_input_is_sent_for_a_later_frame_two_at_a_time) \
+    T(net_input_is_read_once_per_frame_while_waiting) \
+    T(net_host_is_player_1_and_guest_player_2) \
+    T(net_no_cheat_keys_online) \
+    T(net_input_from_before_the_game_begins_is_kept) \
+    T(net_input_out_of_order_ends_the_game) \
+    T(net_input_too_far_ahead_ends_the_game) \
+    T(net_nonsense_message_ends_the_game) \
+    T(net_matching_hashes_go_on_and_different_ones_end_the_game) \
+    T(net_other_player_leaving_ends_the_game) \
+    T(net_their_game_ending_first_on_the_same_frame_is_normal) \
+    T(net_their_game_ending_before_ours_is_a_desync) \
+    T(net_waiting_too_long_means_the_connection_is_lost) \
+    T(net_level_seeds_are_the_rooms_seed_and_a_count) \
     /* end */

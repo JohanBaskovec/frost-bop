@@ -25,9 +25,10 @@ static void input_bind(int player, int action, const uint8_t new_keys[2]) {
     keys[player][action][1] = new_keys[1];
 }
 
-/* What player `player` (0..2) is pressing (INPUT_* bits): their keys, and
- * gamepad number `player` if there is one (stick or d-pad, any button fires). */
-uint8_t input_read(int player) {
+/* What player `player` (0..2) is pressing on this computer (INPUT_* bits):
+ * their keys, and gamepad number `player` if there is one (stick or d-pad,
+ * any button fires). */
+uint8_t input_read_local(int player) {
     uint8_t bits = 0;
     const PadState *pad = pad_state(player);
     if (pad) {
@@ -42,6 +43,11 @@ uint8_t input_read(int player) {
         for (int k = 0; k < KEYS_PER_ACTION; k++)
             if (key_down(keys[player][action][k])) bits |= (uint8_t)(1 << action);
     return bits;
+}
+
+uint8_t input_read(int player) {
+    if (net_playing()) return net_input(player);   /* 0 for player 2: no cheat online */
+    return input_read_local(player);
 }
 
 /* ------------------------------------------------------------ controls.json */

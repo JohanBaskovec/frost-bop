@@ -45,12 +45,21 @@ void t_fail(const char *file, int line, const char *fmt, ...);
 
 /* Stubs and test hooks (stubs.c). */
 #include <setjmp.h>
+#include <stdbool.h>
 #include <stdint.h>
 extern int stub_sound_plays[16];         /* sound_play() calls per sound id */
 extern char stub_last_message[1024];     /* the last message_box() text */
 extern int stub_messages;                /* message_box() calls */
 extern jmp_buf *stub_exit_jump;          /* fb_exit() longjmps here (with code + 1000) if set */
 void stubs_reset(void);
+/* online: the connection's stand-in (stubs.c) */
+extern uint32_t stub_state_hash;
+extern bool stub_net_available;
+extern char stub_net_path[128];
+extern int stub_net_connects, stub_net_closes;
+extern uint8_t stub_net_sent[64][16];
+extern int stub_net_sent_len[64], stub_net_sent_n;
+void stub_net_reset(void);
 /* Point the file layer at a game directory, with saves going to save_dir. */
 void stub_use_game_dir(const char *game_dir, const char *save_dir);
 /* Write a file (creating its directories); returns 0 on failure. */

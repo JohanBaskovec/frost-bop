@@ -68,6 +68,17 @@ void music_audio_stop(void);
 #include "fb/input.h"
 #include "fb/keys.h"
 
+/* ------------------------------------------------------------------ online */
+/* The connection to an online room (net_link.c; net.c uses it): a WebSocket
+ * to `path` on the page's server, whose control messages the platform
+ * handles (answering pings) and reports with net_on_room/start/closed; binary
+ * messages go both ways (net_platform_send, net_on_data). Only the web
+ * version has it. */
+bool net_platform_available(void);
+void net_platform_connect(const char *path);
+void net_platform_send(const uint8_t *data, int n);
+void net_platform_close(void);   /* no more net_on_*() calls after this */
+
 /* ------------------------------------------------------------------ system */
 int32_t clock_ms(void);   /* CRT clock(): virtual milliseconds since startup (frames x 1000 / 60) */
 void message_box(const char *text, const char *caption);

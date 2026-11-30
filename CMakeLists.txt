@@ -114,8 +114,8 @@ if(FB_TESTS)
   enable_testing()
   add_executable(frostbop_tests
     tests/main.c tests/stubs.c tests/test_json.c tests/test_objects.c tests/test_balls.c
-    tests/test_player.c tests/test_host.c tests/test_data.c tests/test_png.c
-    game/src/json.c game/src/rng.c game/src/objects.c game/src/balls.c game/src/player.c
+    tests/test_player.c tests/test_host.c tests/test_data.c tests/test_png.c tests/test_net.c
+    game/src/json.c game/src/rng.c game/src/objects.c game/src/balls.c game/src/player.c game/src/net.c
     game/src/data.c game/src/files.c game/platform/png.c game/platform/video.c
     game/src/input.c host/src/input.c host/src/vfs.c)
   target_include_directories(frostbop_tests PRIVATE game/include host/include host/third_party tests)
