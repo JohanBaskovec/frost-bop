@@ -17,6 +17,9 @@ void plat_shutdown(void);
 /* An SDL event: window handling here, input into a pending list. False
  * when the window was closed. */
 bool plat_event(const union SDL_Event *e);
+/* A key (KEY_*) pressed or let go other than on the keyboard (the web
+ * version's on-screen buttons): pending input like the rest. */
+void plat_queue_key(int key, bool down);
 /* Take the pending input (plus gamepad changes) collected since the last call. */
 int plat_take_input(InputEvent *out, int max);
 

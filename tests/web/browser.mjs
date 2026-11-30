@@ -78,11 +78,12 @@ export class Browser {
         return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
     }
 
-    async newPage(url) {
+    /* A page at `url`; { mobile: { width, height } } makes it a phone's touch screen of that size. */
+    async newPage(url, { mobile } = {}) {
         const { targetId } = await this.send("Target.createTarget", { url: "about:blank" });
         const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
         const page = new Page(this, sessionId, targetId);
-        await page.init();
+        await page.init(mobile);
         await page.goto(url);
         return page;
     }
@@ -115,10 +116,16 @@ export class Page {
     }
     send(method, params) { return this.b.send(method, params, this.session); }
 
-    async init() {
+    async init(mobile) {
         await this.send("Runtime.enable");
         await this.send("Page.enable");
-        await this.send("Emulation.setDeviceMetricsOverride", { width: 900, height: 760, deviceScaleFactor: 1, mobile: false });
+        if (mobile) {
+            await this.send("Emulation.setDeviceMetricsOverride", { width: mobile.width, height: mobile.height, deviceScaleFactor: 2, mobile: true,
+                screenOrientation: mobile.width > mobile.height ? { type: "landscapePrimary", angle: 90 } : { type: "portraitPrimary", angle: 0 } });
+            await this.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+        } else {
+            await this.send("Emulation.setDeviceMetricsOverride", { width: 900, height: 760, deviceScaleFactor: 1, mobile: false });
+        }
         await this.send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] }).catch(() => {});
     }
 
@@ -173,6 +180,32 @@ export class Page {
     }
 
     async type(text) { for (const ch of text) await this.key(ch); }
+
+    /* An element's box (page pixels): { left, top, right, bottom, width, height }, or null if it isn't shown. */
+    rect(selector) {
+        return this.eval(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
+            if (!e || !e.getClientRects().length) return null;
+            const r = e.getBoundingClientRect();
+            return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; })()`);
+    }
+
+    /* Touch: fingers [{ x, y, id }] in page pixels; type "touchStart", "touchMove" or "touchEnd". */
+    touch(type, points) {
+        return this.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : points.map(p => ({ id: 0, ...p })) });
+    }
+
+    async tap(x, y) {
+        await this.touch("touchStart", [{ x, y }]);
+        await sleep(120);
+        await this.touch("touchEnd", []);
+        await sleep(150);
+    }
+
+    /* A tap at game pixel (x, y) on the 640x480 canvas. */
+    async tapGame(x, y) {
+        const r = await this.rect("#canvas");
+        await this.tap(r.left + x * r.width / 640, r.top + y * r.height / 480);
+    }
 
     /* Lines the page logged matching `re` (a RegExp): their matches. */
     logged(re) { return this.console.map(line => line.match(re)).filter(Boolean); }

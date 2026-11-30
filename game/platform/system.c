@@ -92,6 +92,14 @@ static bool find_game_dir(const char *arg, char *out, size_t size) {
     return false;
 }
 
+#ifdef __EMSCRIPTEN__
+/* The page's on-screen buttons (web/shell.html): a key (KEY_*: SDL
+ * scancodes) pressed or let go, as if on the keyboard. */
+EMSCRIPTEN_KEEPALIVE void fb_key(int key, int down) { plat_queue_key(key, down != 0); }
+/* Whether the game sees `key` held now (for the web tests). */
+EMSCRIPTEN_KEEPALIVE int fb_key_held(int key) { return key_down(key); }
+#endif
+
 SDL_AppResult SDL_AppInit(void **state, int argc, char **argv) {
     char game_dir[1024];
     if (!find_game_dir(argc > 1 ? argv[1] : NULL, game_dir, sizeof game_dir)) {

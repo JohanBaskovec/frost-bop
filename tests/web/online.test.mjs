@@ -8,32 +8,17 @@
  * takes the game from another build directory. */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { sleep } from "./browser.mjs";
+import { startSite } from "./site.mjs";
 
-import { Browser, sleep } from "./browser.mjs";
-import { ROOT, startServer } from "./wrangler.mjs";
-
-const BUILD = process.env.FB_WEB_BUILD ?? join(ROOT, "build-web");
-let site, server, browser, base;
+let site, browser, base;
 
 before(async () => {
-    for (const f of ["frostbop.html", "frostbop-data.js"])
-        if (!existsSync(join(BUILD, f))) throw new Error(`${join(BUILD, f)} is missing: build the web version first`);
-    site = mkdtempSync(join(tmpdir(), "fb-site-"));
-    copyFileSync(join(BUILD, "frostbop.html"), join(site, "index.html"));
-    copyFileSync(join(BUILD, "frostbop-data.js"), join(site, "frostbop-data.js"));
-    server = await startServer({ assets: site });
-    base = server.base;
-    browser = await Browser.launch();
+    site = await startSite();
+    ({ browser, base } = site);
 });
 
-after(async () => {
-    await browser?.close();
-    server?.stop();
-    if (site) rmSync(site, { recursive: true, force: true });
-});
+after(() => site?.stop());
 
 /* ------------------------------------------------------------- helpers */
 const STARTED = /online game in room ([A-Z]{5}) as player (\d), input delay (\d+)/;

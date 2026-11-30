@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Frost Bop</title>
 <style>
   html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 15px/1.45 system-ui, sans-serif; }
@@ -22,6 +22,46 @@
              background: rgba(0, 0, 0, 0.75); color: #fff; padding: 10px 22px; border-radius: 8px; font-size: 20px; }
   body.playing.waiting #waiting { display: block; }
   #log { max-width: 640px; max-height: 9em; overflow: auto; white-space: pre-wrap; font: 12px monospace; color: #c88; margin: 0; }
+
+  /* On-screen buttons, on touch screens (body.touch). The picture is 4:3, so they go in the bars
+     beside it (landscape) or under it (portrait); it shrinks if the bars are too narrow, so that
+     the buttons never cover it. */
+  #touch { display: none; }
+  body.touch.playing #touch { display: block; }
+  body.touch.playing #bar { display: none; }
+  body.touch.playing { overflow: hidden; overscroll-behavior: none; touch-action: none;
+                       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  body.touch.playing main { padding: 0; gap: 0; height: 100dvh; min-height: 0; }
+  #touch > * { position: fixed; touch-action: none; -webkit-tap-highlight-color: transparent; box-sizing: border-box;
+               color: #fff; background: rgba(255, 255, 255, 0.10); border: 2px solid rgba(255, 255, 255, 0.30); }
+  #touch .on { background: rgba(255, 255, 255, 0.45); }
+  #touch svg { width: 55%; height: 55%; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.5;
+               stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .corner { top: max(10px, env(safe-area-inset-top)); width: 44px; height: 44px; padding: 0; border-radius: 10px; z-index: 2; }
+  #t-full { left: max(10px, env(safe-area-inset-left)); }
+  #t-quit { right: max(10px, env(safe-area-inset-right)); width: 34px; height: 34px; border-radius: 50%; }
+  #t-pad { width: var(--pad); height: var(--pad); border-radius: 50%; display: grid;
+           grid-template: repeat(3, 1fr) / repeat(3, 1fr); }
+  #t-pad span { display: flex; align-items: center; justify-content: center; border-radius: 30%; pointer-events: none; }
+  #t-pad span svg { width: 60%; height: 60%; }
+  #t-pad .up { grid-area: 1 / 2; } #t-pad .left { grid-area: 2 / 1; } #t-pad .right { grid-area: 2 / 3; } #t-pad .down { grid-area: 3 / 2; }
+  #t-fire { width: var(--fire); height: var(--fire); border-radius: 50%; padding: 0; background: rgba(230, 70, 60, 0.30);
+            border-color: rgba(255, 140, 120, 0.6); }
+  #t-fire.on { background: rgba(230, 70, 60, 0.70); }
+  @media (orientation: landscape) {
+    body.touch.playing { --side: clamp(150px, 15vw, 190px); --pad: min(calc(var(--side) - 16px), 54dvh);
+                         --fire: min(calc(var(--side) - 36px), 38dvh); }
+    body.touch.playing #canvas { width: min(calc(100vw - 2 * var(--side)), calc(100dvh * 4 / 3)) !important; }
+    #t-pad { left: calc((var(--side) - var(--pad)) / 2); bottom: max(8dvh, env(safe-area-inset-bottom)); }
+    #t-fire { right: calc((var(--side) - var(--fire)) / 2); bottom: calc(max(8dvh, env(safe-area-inset-bottom)) + (var(--pad) - var(--fire)) / 2); }
+  }
+  @media (orientation: portrait) {
+    body.touch.playing { --pad: min(46vw, calc(100dvh - 75vw - 90px)); --fire: min(30vw, calc(var(--pad) * 0.7)); }
+    body.touch.playing main { justify-content: flex-start; padding-top: max(64px, env(safe-area-inset-top)); }
+    body.touch.playing #canvas { width: 100vw !important; }
+    #t-pad { left: 4vw; bottom: max(20px, env(safe-area-inset-bottom)); }
+    #t-fire { right: 7vw; bottom: calc(max(20px, env(safe-area-inset-bottom)) + (var(--pad) - var(--fire)) / 2); }
+  }
 </style>
 </head>
 <body>
@@ -35,6 +75,17 @@
   <div id="bar" class="small">
     <button id="fullscreen">Fullscreen</button>
     <span>Player 1: arrows + Space · Player 2: E S D F + Shift · menu: mouse</span>
+  </div>
+  <div id="touch">
+    <button id="t-full" class="corner" aria-label="Plein écran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    <button id="t-quit" class="corner" aria-label="Quitter"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div id="t-pad" role="group" aria-label="Directions">
+      <span class="up"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></span>
+      <span class="left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
+      <span class="right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span>
+      <span class="down"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></span>
+    </div>
+    <button id="t-fire" aria-label="Tir"><svg viewBox="0 0 24 24"><path d="M12 20V5M7 10l5-5 5 5"/></svg></button>
   </div>
   <div id="waiting">En attente de l'autre joueur…</div>
   <pre id="log"></pre>
@@ -74,7 +125,92 @@ async function start() {
 }
 
 $("play").onclick = () => start();
-$("fullscreen").onclick = () => $("canvas").requestFullscreen();
+
+/* Fullscreen: the whole page, so the on-screen buttons and notices stay; on a phone, turned sideways. */
+const root = document.documentElement;
+const fullscreenOn = () => document.fullscreenElement || document.webkitFullscreenElement;
+function toggleFullscreen() {
+  if (fullscreenOn()) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    return;
+  }
+  const request = root.requestFullscreen || root.webkitRequestFullscreen;
+  Promise.resolve(request.call(root)).then(() => {
+    if (document.body.classList.contains("touch")) screen.orientation?.lock?.("landscape").catch(() => {});
+  }).catch(() => {});
+}
+$("fullscreen").onclick = toggleFullscreen;
+if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) $("t-full").hidden = true;   /* (iPhone) */
+
+/* On-screen buttons (touch screens): to the game they're keys (fb_key; KEY_* are SDL scancodes):
+ * the pad gives the arrows, the big button Space (fire), the cross Escape (leave the game, or go
+ * back). They show on touch screens, or from the first touch. */
+const KEY = { RIGHT: 79, LEFT: 80, DOWN: 81, UP: 82, SPACE: 44, ESCAPE: 41 };
+const MIN_PRESS_MS = 60;   /* a quick tap still lasts a few frames */
+const touchKeys = {
+  down: new Map(),   /* key -> when it was pressed */
+  set(key, on) {
+    if (on === this.down.has(key)) return;
+    if (on) {
+      this.down.set(key, performance.now());
+      Module._fb_key?.(key, 1);
+    } else {
+      const left = MIN_PRESS_MS - (performance.now() - this.down.get(key));
+      this.down.delete(key);
+      setTimeout(() => { if (!this.down.has(key)) Module._fb_key?.(key, 0); }, Math.max(0, left));
+    }
+  },
+  releaseAll() { for (const key of [...this.down.keys()]) this.set(key, false); },
+};
+const useTouch = () => document.body.classList.add("touch");
+if (matchMedia("(pointer: coarse)").matches) useTouch();
+addEventListener("touchstart", useTouch, { once: true, passive: true });
+addEventListener("blur", () => touchKeys.releaseAll());
+document.addEventListener("visibilitychange", () => { if (document.hidden) touchKeys.releaseAll(); });
+
+/* A button held while a finger is on it (keeps the finger even if it slides off). */
+function holdButton(el, onPress, onRelease) {
+  let finger = null;
+  el.addEventListener("pointerdown", e => {
+    e.preventDefault();   /* (no focus change, no emulated mouse) */
+    if (finger !== null) return;
+    finger = e.pointerId;
+    el.setPointerCapture(e.pointerId);
+    onPress(e);
+  });
+  const end = e => {
+    if (e.pointerId !== finger) return;
+    finger = null;
+    onRelease(e);
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  return id => id === finger;
+}
+holdButton($("t-fire"), () => { touchKeys.set(KEY.SPACE, true); $("t-fire").classList.add("on"); },
+                        () => { touchKeys.set(KEY.SPACE, false); $("t-fire").classList.remove("on"); });
+holdButton($("t-quit"), () => touchKeys.set(KEY.ESCAPE, true), () => touchKeys.set(KEY.ESCAPE, false));
+holdButton($("t-full"), toggleFullscreen, () => {});
+
+/* The pad: where the finger is from its centre picks the arrows: straight within 30 degrees of
+ * an axis, two at once on the diagonals between; nothing near the centre. */
+const pad = $("t-pad");
+const PAD_KEYS = [["right", KEY.RIGHT], ["left", KEY.LEFT], ["down", KEY.DOWN], ["up", KEY.UP]];
+function padSet(on) {
+  for (const [name, key] of PAD_KEYS) {
+    touchKeys.set(key, !!on[key]);
+    pad.querySelector("." + name).classList.toggle("on", !!on[key]);
+  }
+}
+function padAim(e) {
+  const r = pad.getBoundingClientRect();
+  const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  if (Math.hypot(dx, dy) < r.width * 0.12) return padSet({});
+  const a = Math.atan2(dy, dx) * 180 / Math.PI;   /* 0 right, 90 down */
+  padSet({ [KEY.RIGHT]: Math.abs(a) < 60, [KEY.LEFT]: Math.abs(a) > 120, [KEY.DOWN]: a > 30 && a < 150, [KEY.UP]: a < -30 && a > -150 });
+}
+const padFinger = holdButton(pad, padAim, () => padSet({}));
+pad.addEventListener("pointermove", e => { if (padFinger(e.pointerId)) padAim(e); });
 
 /* Online play (game/platform/net_link.c calls these): the WebSocket to a
  * room on this page's server (server/room.js). The room's text messages
@@ -178,6 +314,7 @@ var Module = {
       $("framelog").textContent = btoa(s);
     }
     document.title = `Frost Bop (exited with code ${code})`;
+    if (code === 0 && !params.has("framelog") && !params.get("replay")) location.reload();   /* quit: back to the start */
   },
   onRuntimeInitialized() {
     if (!Module.dataLoaded) {

@@ -23,10 +23,11 @@ function freePort() {
 /* { base: "http://127.0.0.1:port", stop() } once it answers. */
 export async function startServer({ assets } = {}) {
     if (process.env.FB_SERVER_URL) return { base: process.env.FB_SERVER_URL.replace(/\/$/, ""), stop() {} };
-    const port = await freePort();
+    const port = await freePort(), inspector = await freePort();   /* (each its own, so that test files can run side by side) */
     const state = mkdtempSync(join(tmpdir(), "fb-wrangler-"));
     assets ??= state;   /* (an empty site will do for the room server's tests) */
-    const proc = spawn("npx", ["--yes", "wrangler@4", "dev", "--ip", "127.0.0.1", "--port", String(port), "--assets", assets,
+    const proc = spawn("npx", ["--yes", "wrangler@4", "dev", "--ip", "127.0.0.1", "--port", String(port),
+                               "--inspector-port", String(inspector), "--assets", assets,
                                "--show-interactive-dev-session=false", "--persist-to", join(state, ".state")],
                        { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], detached: true });
     let output = "";

@@ -26,6 +26,13 @@ Player 1: arrows, Space to fire, Return. Player 2: E S D F, Shift to fire.
 Escape leaves a game or quits from the menu; the mouse picks menu items.
 Gamepads 1 and 2 control players 1 and 2. Alt+Enter toggles fullscreen.
 
+On touch screens, the web version has on-screen buttons beside the picture
+(under it, held upright): a pad on the left (slide between arrows; the
+diagonals press two), a fire button on the right, fullscreen at the top left
+and a cross at the top right (Escape: leave the game, or quit from the
+menu, which goes back to the start page). They play player 1; tapping the
+picture picks menu items.
+
 **Online (web version):** click the players item until it says EN LIGNE,
 then NOUVELLE PARTIE (or type a password to start from its level). CREER
 UNE SALLE gives a room code and COPIER LE LIEN a link to send; the other
@@ -83,7 +90,9 @@ the first time). The online play tests run the web version (build it
 first, see below) in headless Chrome: two players create and join rooms
 through the game's menu, play, and must see the same game throughout
 (their state hashes are compared every second); also links, a player
-leaving, and rooms that are full or don't exist:
+leaving, and rooms that are full or don't exist. Other tests there check
+the on-screen buttons on emulated phones and tablets (never over the
+picture, and they press the game's keys):
 
 ```sh
 node --test server/test/*.test.mjs
