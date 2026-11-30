@@ -66,8 +66,7 @@ replays themselves come from `tests/golden/make_replay.py` (scripted menu
 input plus seeded random play); `FB_RECORD=path.rep ./build/frostbop`
 records one by playing.
 
-`-DFB_TESTS=OFF` leaves the tests out. CI (`.github/workflows/ci.yml`)
-runs them on Linux (GCC, Clang, ASan), macOS, Windows (MSVC) and the web.
+`-DFB_TESTS=OFF` leaves the tests out.
 
 ### In the browser
 

@@ -2,6 +2,8 @@
  * files.c), and the messages for broken ones. data_init can only run once
  * per process, so those tests are ISOLATED (main.c). */
 #include <setjmp.h>
+#include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -197,26 +199,66 @@ static void map_setup(const char *name, const char *json) {
     stub_use_game_dir(game, save);
 }
 
+/* JSON for a map layer: `rows` rows of `cols` cells, cell (r, c) being
+ * base + r * cols + c, or `last` for the very last cell if last >= -1 (and
+ * just the numbers, without the rows, if flat). Up to 4 at a time. */
+static const char *grid(int rows, int cols, int base, int last, bool flat) {
+    static char bufs[4][16384];
+    static int next;
+    char *buf = bufs[next++ % 4], *p = buf, *end = buf + sizeof bufs[0];
+    p += snprintf(p, (size_t)(end - p), "[");
+    for (int r = 0; r < rows; r++) {
+        if (!flat) p += snprintf(p, (size_t)(end - p), "%s[", r ? ", " : "");
+        for (int c = 0; c < cols; c++) {
+            int v = (r == rows - 1 && c == cols - 1 && last >= -1) ? last : base + r * cols + c;
+            p += snprintf(p, (size_t)(end - p), "%s%d", c || (flat && r) ? ", " : "", flat ? 1 : v);
+        }
+        if (!flat) p += snprintf(p, (size_t)(end - p), "]");
+    }
+    snprintf(p, (size_t)(end - p), "]");
+    return buf;
+}
+#define ROWS(n) grid(n, DIRTY_W, 0, -2, false)   /* n full-width rows of tiles 0 .. */
+#define SCREEN ROWS(DIRTY_H)                     /* a screen's worth */
+
+/* printf into one of 4 buffers. */
+static const char *fmt(const char *format, ...) {
+    static char bufs[4][40000];
+    static int next;
+    char *buf = bufs[next++ % 4];
+    va_list ap;
+    va_start(ap, format);
+    vsnprintf(buf, sizeof bufs[0], format, ap);
+    va_end(ap);
+    return buf;
+}
+
+enum { CELLS = DIRTY_W * DIRTY_H };
+
 void map_layout_in_memory(void) {
-    map_setup("map_layout", "{\"width\": 3, \"height\": 2,"
-                            " \"background\": [[1, 2, 3], [4, 5, 6]],"
-                            " \"foreground\": [[7, 8, 9], [10, 11, 12]]}");
-    const uint16_t *m = load_map("t.json", 13, NULL);
+    map_setup("map_layout", fmt("{\"width\": %d, \"height\": %d, \"background\": %s, \"foreground\": %s}",
+                                DIRTY_W, DIRTY_H, SCREEN, grid(DIRTY_H, DIRTY_W, CELLS, -2, false)));
+    const uint16_t *m = load_map("t.json", 2 * CELLS, NULL);
     CHECK(m != NULL);
     if (!m) return;
-    const uint16_t want[] = {3, 2 | 0x8000, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
-    for (size_t i = 0; i < sizeof want / sizeof *want; i++)
-        if (m[i] != want[i]) t_fail(__FILE__, __LINE__, "word %zu: got %u, want %u", i, m[i], want[i]);
-    CHECK_INT(m[14], 0);   /* zeros after the data */
-    CHECK_INT(m[0x4000], 0);
+    CHECK_INT(m[0], DIRTY_W);
+    CHECK_INT(m[1], DIRTY_H | 0x8000);
+    for (int i = 0; i < 2 * CELLS; i++)   /* background, then foreground, row by row */
+        if (m[2 + i] != i) {
+            t_fail(__FILE__, __LINE__, "word %d: got %u, want %d", 2 + i, m[2 + i], i);
+            break;
+        }
+    CHECK_INT(m[2 + 2 * CELLS], 0);   /* zeros after the data */
+    CHECK_INT(m[2 + 3 * CELLS + 0x3fff], 0);
     CHECK(map_free((uint8_t *)m) == NULL);   /* returns NULL for the caller's pointer */
     CHECK(map_free(NULL) == NULL);
 }
 
 void map_without_foreground(void) {
-    map_setup("map_nofg", "{\"width\": 2, \"height\": 1, \"background\": [[1, 2]]}");
-    const uint16_t *m = load_map("t.json", 3, NULL);
-    CHECK(m && m[0] == 2 && m[1] == 1 && m[2] == 1 && m[3] == 2 && m[4] == 0);
+    map_setup("map_nofg", fmt("{\"width\": %d, \"height\": %d, \"background\": %s}", DIRTY_W, DIRTY_H + 1, ROWS(DIRTY_H + 1)));
+    const uint16_t *m = load_map("t.json", CELLS + DIRTY_W, NULL);
+    CHECK(m && m[0] == DIRTY_W && m[1] == DIRTY_H + 1 && m[2] == 0 && m[3] == 1 && m[1 + CELLS + DIRTY_W] == CELLS + DIRTY_W - 1 &&
+          m[2 + CELLS + DIRTY_W] == 0);
     map_free((uint8_t *)m);
 }
 
@@ -224,9 +266,9 @@ static void check_bad_map(const char *json, const char *msg, const char *file, i
     map_setup("map_bad", json);
     stub_messages = 0;
     int code;
-    const uint16_t *m = load_map("t.json", 10, &code);
+    const uint16_t *m = load_map("t.json", CELLS, &code);
     if (m) {
-        t_fail(file, line, "map %s should not load", json);
+        t_fail(file, line, "map %.60s... should not load", json);
         map_free((uint8_t *)m);
         return;
     }
@@ -236,21 +278,27 @@ static void check_bad_map(const char *json, const char *msg, const char *file, i
     if (!strstr(stub_last_message, "t.json")) t_fail(file, line, "message \"%s\" should name the file", stub_last_message);
 }
 #define CHECK_BAD_MAP(json, msg) check_bad_map(json, msg, __FILE__, __LINE__)
+#define MAP(extra) fmt("{\"width\": 40, \"height\": 30, \"background\": %s" extra "}", SCREEN)
 
 void bad_maps_stop_the_game_with_a_message(void) {
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1, \"background\": [[1, 2]]", "line 1: expected ',' or '}'");
-    CHECK_BAD_MAP("{\"width\": 0, \"height\": 1, \"background\": [[]]}", "'width' and 'height' must be");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1025, \"background\": [[1, 2]]}", "'width' and 'height' must be");
-    CHECK_BAD_MAP("{\"width\": 2.5, \"height\": 1, \"background\": [[1, 2]]}", "'width' and 'height' must be");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1}", "'background' is missing");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 2, \"background\": [[1, 2]]}", "'background' must be 2 rows of 2 tile numbers");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1, \"background\": [[1, 2, 3]]}", "'background' must be 1 rows of 2");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1, \"background\": [[1, 10]]}", "tile numbers from 0 to 9 (tiles.json has 10)");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1, \"background\": [[1, -1]]}", "tile numbers from 0 to 9");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1, \"background\": [1, 2]}", "'background' must be");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1, \"background\": [[1, 2]], \"foreground\": [[1]]}", "'foreground' must be");
-    CHECK_BAD_MAP("{\"width\": 2, \"height\": 1, \"background\": [[1, 2]], \"attributes\": [0, 1]}",
-                  "'attributes' belong in tiles.json");
+    CHECK_BAD_MAP(fmt("{\"width\": 40, \"height\": 30, \"background\": %s", SCREEN), "line 1: expected ',' or '}'");
+    /* the size: 40 wide, at least 30 high */
+    CHECK_BAD_MAP("{\"width\": 0, \"height\": 30, \"background\": [[]]}", "'width' must be 40 and 'height' a whole number from 30 to 1024");
+    CHECK_BAD_MAP(fmt("{\"width\": 39, \"height\": 30, \"background\": %s}", grid(30, 39, 0, -2, false)), "'width' must be 40");
+    CHECK_BAD_MAP(fmt("{\"width\": 41, \"height\": 30, \"background\": %s}", grid(30, 41, 0, -2, false)), "'width' must be 40");
+    CHECK_BAD_MAP(fmt("{\"width\": 40, \"height\": 29, \"background\": %s}", ROWS(29)), "'width' must be 40");
+    CHECK_BAD_MAP("{\"width\": 40, \"height\": 1025, \"background\": [[1, 2]]}", "'width' must be 40");
+    CHECK_BAD_MAP("{\"width\": 40.5, \"height\": 30, \"background\": [[1, 2]]}", "'width' must be 40");
+    CHECK_BAD_MAP("{\"width\": 40, \"height\": 30}", "'background' is missing");
+    /* the layers */
+    CHECK_BAD_MAP(fmt("{\"width\": 40, \"height\": 31, \"background\": %s}", SCREEN), "'background' must be 31 rows of 40 tile numbers");
+    CHECK_BAD_MAP(fmt("{\"width\": 40, \"height\": 30, \"background\": %s}", grid(30, 41, 0, -2, false)), "'background' must be 30 rows of 40");
+    CHECK_BAD_MAP(fmt("{\"width\": 40, \"height\": 30, \"background\": %s}", grid(30, 40, 0, CELLS, false)),
+                  "tile numbers from 0 to 1199 (tiles.json has 1200)");
+    CHECK_BAD_MAP(fmt("{\"width\": 40, \"height\": 30, \"background\": %s}", grid(30, 40, 0, -1, false)), "tile numbers from 0 to 1199");
+    CHECK_BAD_MAP(fmt("{\"width\": 40, \"height\": 30, \"background\": %s}", grid(30, 40, 0, -2, true)), "'background' must be");
+    CHECK_BAD_MAP(MAP(", \"foreground\": [[1]]"), "'foreground' must be");
+    CHECK_BAD_MAP(MAP(", \"attributes\": [0, 1]"), "'attributes' belong in tiles.json");
 }
 
 void missing_map_stops_the_game(void) {

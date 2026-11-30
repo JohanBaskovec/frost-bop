@@ -16,8 +16,6 @@ uint16_t tile_attr_at(const uint16_t *map, int width, const uint16_t *attrs, int
 
 uint16_t map_attr_at(int x, int y) { return tile_attr_at(g_map.front, g_map.width, g_map.attrs, x, y); }
 
-static uint16_t tile_at(int x, int y) { return map_attr_at(x, y); }
-
 /* Snap a coordinate to the tile grid: to the far edge of its tile when moving
  * forward, the near edge otherwise. */
 static float snap_to_tile(float v, int forward) {
@@ -35,10 +33,9 @@ static void tile_sweep(float old_x, float old_y, float *x, float *y, float *vx, 
     int oy = ftol(old_y), ny = ftol(*y);
     int tiles_dy = oy / 16 - ny / 16;
 
-    uint16_t here = tile_at(nx, ny);
-    (void)tile_at(ox, oy);
-    uint16_t across_x = tile_at(ftol(*x), oy);    /* moved horizontally only */
-    uint16_t across_y = tile_at(ox, ftol(*y));    /* moved vertically only */
+    uint16_t here = map_attr_at(nx, ny);
+    uint16_t across_x = map_attr_at(nx, oy);    /* moved horizontally only */
+    uint16_t across_y = map_attr_at(ox, ny);    /* moved vertically only */
 
     if (here) {
         /* Entered a corner: if only one axis alone hits something, that axis

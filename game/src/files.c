@@ -16,9 +16,10 @@ FB_NORETURN static void missing(const char *name) {
     fb_exit(1);
 }
 
-/* A map, <name>.json: {"width": w, "height": h, "background": [[cell, ...],
- * ...], "foreground": [...] (optional)}, whose cells are tiles 0 .. tiles - 1,
- * turned into the game's map layout (game.h). */
+/* A map, <name>.json: {"width": 40, "height": h, "background": [[cell, ...],
+ * ...], "foreground": [...] (optional)}, h >= 30 rows of 40 cells (the screen
+ * and more), whose cells are tiles 0 .. tiles - 1, turned into the game's map
+ * layout (game.h). */
 static uint8_t *map_from_json(const char *name, int tiles) {
     size_t n;
     char *text = (char *)vfs_read(name, &n);
@@ -29,8 +30,10 @@ static uint8_t *map_from_json(const char *name, int tiles) {
     long w = json_int(json_get(j, "width"), -1), h = json_int(json_get(j, "height"), -1);
     const Json *layers[2] = {json_get(j, "background"), json_get(j, "foreground")};
     bool bad = !j;   /* (error holds the parser's message) */
-    if (!bad && (w < 1 || w > 1024 || h < 1 || h > 1024)) {
-        snprintf(error, sizeof error, "'width' and 'height' must be whole numbers from 1 to 1024");
+    /* The game draws and animates the screen's 40 x 30 cells straight from the map. */
+    if (!bad && (w != DIRTY_W || h < DIRTY_H || h > 1024)) {
+        snprintf(error, sizeof error, "'width' must be %d and 'height' a whole number from %d to 1024 (the screen is %d x %d tiles)",
+                 DIRTY_W, DIRTY_H, DIRTY_W, DIRTY_H);
         bad = true;
     }
     if (!bad && !layers[0]) {
