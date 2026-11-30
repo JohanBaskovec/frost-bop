@@ -4,6 +4,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 
 import { startServer } from "../../tests/web/wrangler.mjs";
 import { inputDelay, MIN_DELAY, MAX_DELAY, PINGS } from "../protocol.js";
@@ -65,7 +66,7 @@ const quietly = p => p.catch(() => {});
 /* The HTTP status of a WebSocket upgrade request to `path` (fetch won't send Upgrade). */
 function upgradeStatus(path) {
     return new Promise((resolve, reject) => {
-        const req = httpRequest(base + path, { headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13",
+        const req = (base.startsWith("https:") ? httpsRequest : httpRequest)(base + path, { headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13",
                                                           "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==" } });
         req.on("response", res => (res.resume(), resolve(res.statusCode)));
         req.on("upgrade", (res, socket) => (socket.destroy(), resolve(res.statusCode)));
