@@ -1,7 +1,7 @@
 # On every push to main: run the tests (the game's and the room server's),
-# then build the web version and deploy it to Cloudflare (web/deploy.sh,
-# wrangler.jsonc). On pull requests: the tests, and the web build with a dry
-# run (nothing is uploaded).
+# build the web version, test online play in it (two headless Chrome pages
+# through a local room server), then deploy it to Cloudflare (web/deploy.sh,
+# wrangler.jsonc). Pull requests get everything but the deploy.
 #
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   a token from the "Edit Cloudflare Workers" template
@@ -65,12 +65,13 @@ jobs:
           [ -f ~/emsdk/emsdk ] || git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
           ~/emsdk/emsdk install "$EMSDK_VERSION"
           ~/emsdk/emsdk activate "$EMSDK_VERSION"
-      - name: Build and deploy
+      - name: Build the web version and check the deploy (dry run)
+        run: web/deploy.sh --dry-run
+      - name: Test online play (two browsers through a local room server)
+        run: node --test tests/web/*.test.mjs
+      - name: Deploy
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: web/deploy.sh
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Build and check (dry run)
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
-        run: web/deploy.sh --dry-run

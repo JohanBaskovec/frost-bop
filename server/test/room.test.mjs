@@ -3,59 +3,19 @@
  * FB_SERVER_URL=http://host:port tests a server that's already running instead. */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
+import { startServer } from "../../tests/web/wrangler.mjs";
 import { inputDelay, MIN_DELAY, MAX_DELAY, PINGS } from "../protocol.js";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-let base, wrangler;
-
-function freePort() {
-    return new Promise((resolve, reject) => {
-        const s = createServer().listen(0, "127.0.0.1", () => {
-            const { port } = s.address();
-            s.close(() => resolve(port));
-        });
-        s.on("error", reject);
-    });
-}
+let base, server;
 
 before(async () => {
-    if (process.env.FB_SERVER_URL) {
-        base = process.env.FB_SERVER_URL.replace(/\/$/, "");
-        return;
-    }
-    const port = await freePort();
-    const assets = mkdtempSync(join(tmpdir(), "fb-assets-"));   /* the site needn't be built for these tests */
-    wrangler = spawn("npx", ["--yes", "wrangler@4", "dev", "--ip", "127.0.0.1", "--port", String(port), "--assets", assets,
-                             "--show-interactive-dev-session=false", "--persist-to", join(assets, ".state")],
-                     { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], detached: true });
-    let output = "";
-    wrangler.stdout.on("data", d => (output += d));
-    wrangler.stderr.on("data", d => (output += d));
-    base = `http://127.0.0.1:${port}`;
-    const deadline = Date.now() + 120_000;
-    for (;;) {
-        if (wrangler.exitCode !== null) throw new Error(`wrangler dev exited:\n${output}`);
-        try {
-            await fetch(`${base}/api/salle`);
-            return;
-        } catch {
-            if (Date.now() > deadline) throw new Error(`wrangler dev didn't start:\n${output}`);
-            await new Promise(r => setTimeout(r, 250));
-        }
-    }
+    server = await startServer();
+    base = server.base;
 });
 
-after(() => {
-    if (wrangler && wrangler.exitCode === null) process.kill(-wrangler.pid, "SIGTERM");   /* npx and everything it started */
-});
+after(() => server?.stop());
 
 /* A player: a WebSocket that answers pings, and lets a test wait for messages. */
 class Player {

@@ -79,10 +79,15 @@ records one by playing.
 
 The room server for online play (`server/`) has its own tests, which run
 it locally with `wrangler dev` (needs Node.js 22+; Wrangler is downloaded
-the first time):
+the first time). The online play tests run the web version (build it
+first, see below) in headless Chrome: two players create and join rooms
+through the game's menu, play, and must see the same game throughout
+(their state hashes are compared every second); also links, a player
+leaving, and rooms that are full or don't exist:
 
 ```sh
 node --test server/test/*.test.mjs
+node --test tests/web/*.test.mjs     # needs Chrome (CHROME=path) and build-web/
 ```
 
 ### In the browser
@@ -126,4 +131,4 @@ secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 | `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
 | `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, and `deploy.sh` (Cloudflare) |
 | `server/` | the Cloudflare Worker for online play: `worker.js` (routes), `room.js` (a room, one Durable Object each, and its messages), `protocol.js`, `test/` |
-| `tests/` | the unit tests (`test_*.c`, list in `tests.h`) |
+| `tests/` | the unit tests (`test_*.c`, list in `tests.h`); `web/`: the online play tests in headless Chrome (`browser.mjs` drives it, `wrangler.mjs` runs the room server) |

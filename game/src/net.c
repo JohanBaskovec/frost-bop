@@ -21,6 +21,7 @@
  * The platform (game/platform/net_link.c) opens the WebSocket, answers the
  * room's pings, and calls net_on_*() between frames. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "game.h"
@@ -73,10 +74,23 @@ int net_delay(void) { return net.delay; }
 bool net_playing(void) { return net.state == NET_PLAYING; }
 bool net_waiting(void) { return net.state == NET_PLAYING && net.stalled > 0; }
 
+/* FB_NET_TRACE=1: log each hash check that matched (the web tests compare them). */
+static bool tracing(void) {
+    static int trace = -1;
+    if (trace < 0) trace = getenv("FB_NET_TRACE") != NULL;
+    return trace;
+}
+
+static const char *const end_names[] = {
+    "none", "no online play here", "no such room", "room full", "the other player left",
+    "connection lost", "the games differ", "bad message",
+};
+
 /* The online session is over (`why`: NET_END_*): the game in progress, if
  * any, ends (g_session.quit), and the menu can say why. */
 static void net_end(int why) {
     if (net.state == NET_OFF || net.state == NET_ENDED) return;
+    fprintf(stderr, "fb: online play ended: %s\n", why >= 0 && why <= NET_END_PROTOCOL ? end_names[why] : "?");
     if (net.stalled >= NET_NOTICE_FRAMES) net_platform_waiting(false);
     if (net.state == NET_PLAYING) g_session.quit = 1;
     net.state = NET_ENDED;
@@ -143,6 +157,8 @@ static void check_put(uint32_t frame, int who, uint32_t hash) {
     if (c->frame != frame || !c->have) *c = (Check){.frame = frame};
     c->hash[who] = hash;
     c->have |= (uint8_t)(1 << who);
+    if (c->have == 3 && c->hash[0] == c->hash[1] && tracing())
+        fprintf(stderr, "fb: online check %lu %08lx ok\n", (unsigned long)frame, (unsigned long)c->hash[0]);
     if (c->have == 3 && c->hash[0] != c->hash[1]) {
         fprintf(stderr, "fb: online games differ after frame %lu (%08lx here, %08lx there)\n", (unsigned long)frame,
                 (unsigned long)c->hash[0], (unsigned long)c->hash[1]);
@@ -218,6 +234,7 @@ void net_game_begin(void) {
     net.in_game = true;
     net.frame = 0;
     net.state = NET_PLAYING;
+    fprintf(stderr, "fb: online game in room %s as player %d, input delay %d frames\n", net.code, net.role + 1, net.delay);
 }
 
 void net_game_end(void) {
@@ -231,6 +248,7 @@ void net_game_end(void) {
         net_platform_send(bye, 5);
         net_platform_close();
         net.state = NET_OFF;
+        fprintf(stderr, "fb: online game over after frame %lu\n", (unsigned long)net.frame);
     }
     /* back to the menu's choices (the high score stays) */
     g_session.num_players = net.saved.num_players;

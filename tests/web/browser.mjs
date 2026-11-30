@@ -81,7 +81,7 @@ export class Browser {
     async newPage(url) {
         const { targetId } = await this.send("Target.createTarget", { url: "about:blank" });
         const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
-        const page = new Page(this, sessionId);
+        const page = new Page(this, sessionId, targetId);
         await page.init();
         await page.goto(url);
         return page;
@@ -100,9 +100,10 @@ export class Browser {
 }
 
 export class Page {
-    constructor(browser, sessionId) {
+    constructor(browser, sessionId, targetId) {
         this.b = browser;
         this.session = sessionId;
+        this.target = targetId;
         this.console = [];
         browser.listeners.push(msg => {
             if (msg.sessionId !== sessionId) return;
@@ -172,6 +173,21 @@ export class Page {
     }
 
     async type(text) { for (const ch of text) await this.key(ch); }
+
+    /* Lines the page logged matching `re` (a RegExp): their matches. */
+    logged(re) { return this.console.map(line => line.match(re)).filter(Boolean); }
+
+    async waitForLog(re, ms = 10_000) {
+        const deadline = Date.now() + ms;
+        for (;;) {
+            const found = this.logged(re)[0];
+            if (found) return found;
+            if (Date.now() > deadline) throw new Error(`timed out waiting for a log line like ${re}\nconsole:\n${this.console.slice(-20).join("\n")}`);
+            await sleep(50);
+        }
+    }
+
+    async close() { await this.b.send("Target.closeTarget", { targetId: this.target }); }
 
     async screenshot(path) {
         const { data } = await this.send("Page.captureScreenshot", { format: "png" });
