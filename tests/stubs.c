@@ -70,12 +70,17 @@ void net_platform_send(const uint8_t *data, int n) {
     stub_net_sent_len[stub_net_sent_n++] = n;
 }
 void net_platform_close(void) { stub_net_closes++; }
+bool net_platform_take_link(char *code, int size) { (void)code, (void)size; return false; }
+void net_platform_copy_link(const char *code) { (void)code; }
+bool stub_net_waiting;
+void net_platform_waiting(bool waiting) { stub_net_waiting = waiting; }
 
 void stub_net_reset(void) {
     stub_state_hash = 0;
     stub_net_available = true;
     stub_net_path[0] = 0;
     stub_net_connects = stub_net_closes = stub_net_sent_n = 0;
+    stub_net_waiting = false;
 }
 
 /* ----------------------------------------------------- message boxes */

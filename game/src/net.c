@@ -31,6 +31,7 @@ enum {
     NET_MAX_DELAY = 64,
     NET_STALL_LIMIT = 30 * 60,   /* waiting this long (30 s) for the other player: the connection is lost */
     NET_CHECKS = 8,              /* hash checks kept (the other side is at most a period ahead) */
+    NET_NOTICE_FRAMES = 30,      /* waiting this long (0.5 s): say so */
 };
 
 typedef struct {
@@ -76,6 +77,7 @@ bool net_waiting(void) { return net.state == NET_PLAYING && net.stalled > 0; }
  * any, ends (g_session.quit), and the menu can say why. */
 static void net_end(int why) {
     if (net.state == NET_OFF || net.state == NET_ENDED) return;
+    if (net.stalled >= NET_NOTICE_FRAMES) net_platform_waiting(false);
     if (net.state == NET_PLAYING) g_session.quit = 1;
     net.state = NET_ENDED;
     net.end = why;
@@ -112,6 +114,7 @@ void net_join(const char *code) {
 }
 
 void net_leave(void) {
+    if (net.stalled >= NET_NOTICE_FRAMES) net_platform_waiting(false);
     if (net.state != NET_OFF && net.state != NET_ENDED) net_platform_close();
     reset(NET_OFF);
 }
@@ -221,6 +224,7 @@ void net_game_end(void) {
     if (!net.in_game) return;   /* wasn't online */
     net.in_game = false;
     if (net.state == NET_PLAYING) {
+        if (net.stalled >= NET_NOTICE_FRAMES) net_platform_waiting(false);
         flush_input();
         uint8_t bye[5] = {MSG_BYE};
         put32(bye + 1, net.frame);
@@ -247,10 +251,12 @@ bool net_frame_begin(void) {
         if (net.out_n == NET_BATCH) flush_input();
     }
     if (net.known[them] > net.frame) {
+        if (net.stalled >= NET_NOTICE_FRAMES) net_platform_waiting(false);
         net.stalled = 0;
         return true;
     }
     flush_input();   /* the other side may be waiting for it too */
+    if (net.stalled + 1 == NET_NOTICE_FRAMES) net_platform_waiting(true);
     if (net.remote_done || ++net.stalled > NET_STALL_LIMIT) {
         /* their game ended before this frame, or they're gone */
         net_end(net.remote_done ? NET_END_DESYNC : NET_END_LOST);

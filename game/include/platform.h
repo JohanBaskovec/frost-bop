@@ -78,6 +78,10 @@ bool net_platform_available(void);
 void net_platform_connect(const char *path);
 void net_platform_send(const uint8_t *data, int n);
 void net_platform_close(void);   /* no more net_on_*() calls after this */
+/* The room code in the page's link (?salle=CODE), once; false if none. */
+bool net_platform_take_link(char *code, int size);
+void net_platform_copy_link(const char *code);   /* to the clipboard: the link that joins this room */
+void net_platform_waiting(bool waiting);         /* show or hide "waiting for the other player" */
 
 /* ------------------------------------------------------------------ system */
 int32_t clock_ms(void);   /* CRT clock(): virtual milliseconds since startup (frames x 1000 / 60) */

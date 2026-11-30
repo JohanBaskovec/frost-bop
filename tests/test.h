@@ -59,6 +59,7 @@ extern char stub_net_path[128];
 extern int stub_net_connects, stub_net_closes;
 extern uint8_t stub_net_sent[64][16];
 extern int stub_net_sent_len[64], stub_net_sent_n;
+extern bool stub_net_waiting;
 void stub_net_reset(void);
 /* Point the file layer at a game directory, with saves going to save_dir. */
 void stub_use_game_dir(const char *game_dir, const char *save_dir);

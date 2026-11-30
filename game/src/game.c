@@ -457,7 +457,10 @@ Step game_step(void) {
         switch (game.phase) {
         case START:
             game.round = (Round){ .num_players = g_session.num_players };
-            if (net_playing()) memset(g_world.players, 0, sizeof g_world.players);   /* (nothing left from earlier games) */
+            if (net_playing()) {   /* both sides the same: nothing left from earlier games, animations in step */
+                memset(g_world.players, 0, sizeof g_world.players);
+                g_world.frame_count = 0;
+            }
             sound_load(g_level_sounds);
             for (int p = 0; p < 2; p++) {
                 g_world.players[p].lives = START_LIVES;

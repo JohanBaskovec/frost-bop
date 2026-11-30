@@ -18,6 +18,9 @@
   .small { font-size: 13px; color: #999; }
   #bar { display: none; gap: 10px; align-items: center; }
   body.playing #bar { display: flex; }
+  #waiting { display: none; position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); pointer-events: none;
+             background: rgba(0, 0, 0, 0.75); color: #fff; padding: 10px 22px; border-radius: 8px; font-size: 20px; }
+  body.playing.waiting #waiting { display: block; }
   #log { max-width: 640px; max-height: 9em; overflow: auto; white-space: pre-wrap; font: 12px monospace; color: #c88; margin: 0; }
 </style>
 </head>
@@ -33,6 +36,7 @@
     <button id="fullscreen">Fullscreen</button>
     <span>Player 1: arrows + Space · Player 2: E S D F + Shift · menu: mouse</span>
   </div>
+  <div id="waiting">En attente de l'autre joueur…</div>
   <pre id="log"></pre>
   <pre id="framelog" hidden></pre>
 </main>
@@ -72,7 +76,83 @@ async function start() {
 $("play").onclick = () => start();
 $("fullscreen").onclick = () => $("canvas").requestFullscreen();
 
+/* Online play (game/platform/net_link.c calls these): the WebSocket to a
+ * room on this page's server (server/room.js). The room's text messages
+ * are handled here (pings answered at once); binary ones are the game's.
+ * Text and data go to the game through its buffer (fb_net_buffer). */
+const NET_END = { NOT_FOUND: 2, FULL: 3, LEFT: 4, LOST: 5 };   /* game.h's NET_END_* */
+const linkCode = (params.get("salle") || "").toUpperCase();
+const fbNet = {
+  ws: null,
+  room: null,
+  link: /^[A-Z]{5}$/.test(linkCode) ? linkCode : "",
+  available() { return location.protocol === "https:" || location.protocol === "http:" ? 1 : 0; },
+  takeLink() {   /* the room in this page's link, once (and out of the address, so a reload doesn't rejoin) */
+    const code = this.link;
+    this.link = "";
+    if (code) {
+      params.delete("salle");
+      history.replaceState(null, "", location.pathname + (params.size ? "?" + params : "") + location.hash);
+    }
+    return code;
+  },
+  toGame(bytes) {
+    if (bytes.length > Module._fb_net_buffer_size()) return false;
+    Module.HEAPU8.set(bytes, Module._fb_net_buffer());
+    return true;
+  },
+  connect(path) {
+    this.close();
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + path);
+    ws.binaryType = "arraybuffer";
+    this.ws = ws;
+    const closed = why => {   /* once, and not after the game closed it */
+      if (this.ws !== ws) return;
+      this.ws = null;
+      ws.close();
+      Module._fb_net_closed(why);
+    };
+    ws.onmessage = e => {
+      if (this.ws !== ws) return;
+      if (typeof e.data !== "string") {
+        const bytes = new Uint8Array(e.data);
+        if (this.toGame(bytes)) Module._fb_net_data(bytes.length);
+        return;
+      }
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      switch (m.t) {
+      case "ping": ws.send(JSON.stringify({ t: "pong", n: m.n })); break;
+      case "room":
+        this.room = m;   /* (for tests: the code is otherwise only on screen) */
+        this.toGame(new TextEncoder().encode(m.code));
+        Module._fb_net_room(m.role === "guest" ? 1 : 0, m.code.length, m.level, m.difficulty);
+        break;
+      case "start": Module._fb_net_start(m.seed >>> 0, m.delay); break;
+      case "left": closed(NET_END.LEFT); break;
+      case "error": closed(m.error === "pleine" ? NET_END.FULL : NET_END.NOT_FOUND); break;
+      }
+    };
+    ws.onclose = ws.onerror = () => closed(NET_END.LOST);
+  },
+  send(bytes) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(bytes); },
+  close() {
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) ws.close();
+    this.waiting(false);
+  },
+  copyLink(code) {
+    const url = location.origin + location.pathname + "?salle=" + code;
+    const ask = () => prompt("Le lien de la salle :", url);
+    if (navigator.clipboard) navigator.clipboard.writeText(url).catch(ask);
+    else ask();
+  },
+  waiting(on) { document.body.classList.toggle("waiting", on); },
+};
+
 var Module = {
+  fbNet,
   canvas: $("canvas"),
   print: log,
   printErr: log,
@@ -106,7 +186,7 @@ var Module = {
     }
     ready = true;
     $("play").disabled = false;
-    status("Saves are kept in this browser.");
+    status(fbNet.link ? `Play joins room ${fbNet.link}.` : "Saves are kept in this browser.");
     if (params.has("autostart")) start();
   },
 };

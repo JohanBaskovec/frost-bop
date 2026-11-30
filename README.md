@@ -26,6 +26,15 @@ Player 1: arrows, Space to fire, Return. Player 2: E S D F, Shift to fire.
 Escape leaves a game or quits from the menu; the mouse picks menu items.
 Gamepads 1 and 2 control players 1 and 2. Alt+Enter toggles fullscreen.
 
+**Online (web version):** click the players item until it says EN LIGNE,
+then NOUVELLE PARTIE (or type a password to start from its level). CREER
+UNE SALLE gives a room code and COPIER LE LIEN a link to send; the other
+player opens the link, or picks REJOINDRE UNE SALLE and types the code. The
+game starts when both are there: the room's creator is player 1, the other
+player 2, each with their own player 1 keys or first gamepad. Inputs take
+effect a few frames later (more on slower connections); the game pauses
+when the other player's input is late.
+
 Keys can be changed in `controls.json` in the save directory (`$FB_SAVE`,
 else `~/.local/share/frostbop/` on Linux, `~/Library/Application
 Support/frostbop/` on macOS, `%APPDATA%\frostbop\` on Windows). The game

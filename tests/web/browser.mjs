@@ -1,0 +1,183 @@
+/* Headless Chrome for the web tests, over the DevTools protocol with Node's
+ * own WebSocket (no packages): launch it, open pages, evaluate JavaScript,
+ * click and type into the game's canvas, take screenshots.
+ * CHROME=path picks the browser (default: google-chrome, chromium...). */
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+function findChrome() {
+    if (process.env.CHROME) return process.env.CHROME;
+    for (const name of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"]) {
+        try {
+            return execFileSync("which", [name], { encoding: "utf8" }).trim();
+        } catch {
+            /* next */
+        }
+    }
+    throw new Error("no Chrome found (set CHROME=path)");
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+export class Browser {
+    static async launch() {
+        const profile = mkdtempSync(join(tmpdir(), "fb-chrome-"));
+        const proc = spawn(findChrome(), [
+            "--headless=new", "--no-sandbox", "--no-first-run", "--no-default-browser-check", "--mute-audio",
+            "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
+            "--enable-unsafe-swiftshader", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank",
+        ], { stdio: ["ignore", "ignore", "pipe"] });
+        const wsUrl = await new Promise((resolve, reject) => {
+            let err = "";
+            proc.stderr.on("data", d => {
+                err += d;
+                const m = err.match(/DevTools listening on (ws:\/\/\S+)/);
+                if (m) resolve(m[1]);
+            });
+            proc.on("exit", code => reject(new Error(`Chrome exited (${code}):\n${err}`)));
+        });
+        const b = new Browser(proc, profile, new URL(wsUrl));
+        await b.connect(wsUrl);
+        return b;
+    }
+
+    constructor(proc, profile, url) {
+        this.proc = proc;
+        this.profile = profile;
+        this.http = `http://${url.host}`;
+    }
+
+    connect(wsUrl) {
+        this.ws = new WebSocket(wsUrl);
+        this.nextId = 1;
+        this.pending = new Map();
+        this.listeners = [];
+        this.ws.addEventListener("message", e => {
+            const msg = JSON.parse(e.data);
+            if (msg.id && this.pending.has(msg.id)) {
+                const { resolve, reject } = this.pending.get(msg.id);
+                this.pending.delete(msg.id);
+                if (msg.error) reject(new Error(msg.error.message));
+                else resolve(msg.result);
+            } else if (msg.method) {
+                for (const l of this.listeners) l(msg);
+            }
+        });
+        return new Promise((resolve, reject) => {
+            this.ws.addEventListener("open", resolve);
+            this.ws.addEventListener("error", reject);
+        });
+    }
+
+    send(method, params = {}, sessionId) {
+        const id = this.nextId++;
+        this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+        return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    }
+
+    async newPage(url) {
+        const { targetId } = await this.send("Target.createTarget", { url: "about:blank" });
+        const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
+        const page = new Page(this, sessionId);
+        await page.init();
+        await page.goto(url);
+        return page;
+    }
+
+    async close() {
+        try {
+            await this.send("Browser.close");
+        } catch {
+            /* gone */
+        }
+        await Promise.race([new Promise(r => this.proc.once("exit", r)), sleep(3000)]);
+        if (this.proc.exitCode === null) this.proc.kill("SIGKILL");
+        rmSync(this.profile, { recursive: true, force: true });
+    }
+}
+
+export class Page {
+    constructor(browser, sessionId) {
+        this.b = browser;
+        this.session = sessionId;
+        this.console = [];
+        browser.listeners.push(msg => {
+            if (msg.sessionId !== sessionId) return;
+            if (msg.method === "Runtime.consoleAPICalled")
+                this.console.push(msg.params.args.map(a => a.value ?? a.description ?? "").join(" "));
+            if (msg.method === "Runtime.exceptionThrown")
+                this.console.push("exception: " + (msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text));
+        });
+    }
+    send(method, params) { return this.b.send(method, params, this.session); }
+
+    async init() {
+        await this.send("Runtime.enable");
+        await this.send("Page.enable");
+        await this.send("Emulation.setDeviceMetricsOverride", { width: 900, height: 760, deviceScaleFactor: 1, mobile: false });
+        await this.send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] }).catch(() => {});
+    }
+
+    async goto(url) {
+        await this.send("Page.navigate", { url });
+        await this.waitFor("document.readyState === 'complete'", 20_000);
+    }
+
+    async eval(expression) {
+        const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+        if (r.exceptionDetails) throw new Error(`${expression}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+        return r.result.value;
+    }
+
+    async waitFor(expression, ms = 10_000, what = expression) {
+        const deadline = Date.now() + ms;
+        for (;;) {
+            try {
+                if (await this.eval(expression)) return;
+            } catch {
+                /* not yet */
+            }
+            if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}\nconsole:\n${this.console.slice(-20).join("\n")}`);
+            await sleep(50);
+        }
+    }
+
+    /* A click at game pixel (x, y) on the 640x480 canvas. */
+    async click(x, y) {
+        const r = await this.eval(`(() => { const b = document.getElementById("canvas").getBoundingClientRect();
+                                            return [b.left, b.top, b.width / 640, b.height / 480]; })()`);
+        const px = r[0] + x * r[2], py = r[1] + y * r[3];
+        await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+        await sleep(100);
+        await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+        await sleep(100);
+        await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", clickCount: 1 });
+        await sleep(150);
+    }
+
+    /* Keys by DOM key name ("ArrowLeft", " ", "Enter", "a"...). */
+    async key(key, type = "press") {
+        const codes = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13, Escape: 27, Backspace: 8, " ": 32 };
+        const code = key.length === 1 && key !== " " ? `Key${key.toUpperCase()}` : key === " " ? "Space" : key;
+        const vk = codes[key] ?? key.toUpperCase().charCodeAt(0);
+        const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+        if (type !== "up")
+            await this.send("Input.dispatchKeyEvent", { type: "keyDown", ...base, text: key.length === 1 ? key : key === "Enter" ? "\r" : undefined });
+        if (type === "press") await sleep(60);
+        if (type !== "down") await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+        if (type === "press") await sleep(60);
+    }
+
+    async type(text) { for (const ch of text) await this.key(ch); }
+
+    async screenshot(path) {
+        const { data } = await this.send("Page.captureScreenshot", { format: "png" });
+        const { writeFileSync } = await import("node:fs");
+        writeFileSync(path, Buffer.from(data, "base64"));
+    }
+}
+
+export { sleep };

@@ -146,6 +146,7 @@ void net_matching_hashes_go_on_and_different_ones_end_the_game(void);
 void net_other_player_leaving_ends_the_game(void);
 void net_their_game_ending_first_on_the_same_frame_is_normal(void);
 void net_their_game_ending_before_ours_is_a_desync(void);
+void net_long_waits_are_shown(void);
 void net_waiting_too_long_means_the_connection_is_lost(void);
 void net_level_seeds_are_the_rooms_seed_and_a_count(void);
 
@@ -297,6 +298,7 @@ void net_level_seeds_are_the_rooms_seed_and_a_count(void);
     T(net_other_player_leaving_ends_the_game) \
     T(net_their_game_ending_first_on_the_same_frame_is_normal) \
     T(net_their_game_ending_before_ours_is_a_desync) \
+    T(net_long_waits_are_shown) \
     T(net_waiting_too_long_means_the_connection_is_lost) \
     T(net_level_seeds_are_the_rooms_seed_and_a_count) \
     /* end */

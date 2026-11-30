@@ -344,6 +344,22 @@ void net_their_game_ending_before_ours_is_a_desync(void) {
     CHECK_INT(net_end_reason(), NET_END_DESYNC);
 }
 
+void net_long_waits_are_shown(void) {
+    playing(0);
+    for (int f = 0; f < DELAY; f++) CHECK(frame());
+    for (int i = 0; i < 29; i++) CHECK(!frame());
+    CHECK(!stub_net_waiting);   /* short waits aren't */
+    CHECK(!frame());
+    CHECK(stub_net_waiting);    /* half a second is */
+    remote_input(DELAY, 1, NULL);
+    CHECK(frame());
+    CHECK(!stub_net_waiting);
+    for (int i = 0; i < 30; i++) CHECK(!frame());
+    CHECK(stub_net_waiting);
+    net_on_closed(NET_END_LEFT);   /* and gone when it ends */
+    CHECK(!stub_net_waiting);
+}
+
 void net_waiting_too_long_means_the_connection_is_lost(void) {
     playing(0);
     for (int f = 0; f < DELAY; f++) CHECK(frame());
