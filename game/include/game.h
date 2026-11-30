@@ -392,6 +392,7 @@ int player_start_x(int kind, int p, int num_players);
 void player_spawn(Player *pl, int p, int kind, int num_players);
 /* Input, collisions, movement and firing (dying and dead players skip it). */
 void player_update(Player *pl, int p, uint8_t keys);
+void player_show_weapon(bool playing);
 /* Bonuses under the player's feet (dead players still collect them). */
 void player_collect(Player *pl);
 /* One of the player's shots went: take it off their list of shots in flight. */
@@ -399,6 +400,7 @@ void player_forget_shot(Player *pl, int shot);
 /* Dying, respawning and shield sparkles. Returns false for a player who is out of the game. */
 bool player_live(Player *pl, int p, int kind, int num_players);
 enum { FREEZE_FRAMES = 500 };   /* the freeze bonus */
+enum { HIT_VIBRATION_MS = 200 };  /* a phone vibrates this long when its player is hit */
 
 /* draw.c: the game's frame, drawn over what's on the back buffer */
 void draw_background(Surface *picture);   /* the dirty cells: picture and tiles; counts them down */
@@ -425,6 +427,7 @@ enum {
     NET_END_FULL /* the room has two players */, NET_END_LEFT /* the other player left */,
     NET_END_LOST /* the connection was lost */, NET_END_DESYNC /* the two games differ */,
     NET_END_PROTOCOL /* a message that makes no sense */,
+    NET_END_VERSION /* the other player has another version of the game */,
 };
 enum { NET_BATCH = 2, NET_HASH_PERIOD = 60 };
 int net_state(void);
@@ -451,6 +454,7 @@ void net_on_room(int role, const char *code, int level, int difficulty);
 void net_on_start(uint32_t seed, int delay);
 void net_on_data(const uint8_t *data, int n);
 void net_on_closed(int why);                   /* NET_END_* */
+void net_on_away(bool away);                   /* the other player switched away from the game, or came back */
 
 /* game.c: a hash of everything that decides how the game goes on (not
  * what's only drawn), to check that two online games are the same */

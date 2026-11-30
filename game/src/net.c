@@ -31,6 +31,7 @@ enum {
     NET_RING = 256,              /* frames of input kept per player (far more than the two sides can drift apart) */
     NET_MAX_DELAY = 64,
     NET_STALL_LIMIT = 30 * 60,   /* waiting this long (30 s) for the other player: the connection is lost */
+    NET_AWAY_LIMIT = 3 * 60 * 60,   /* ...or this long (3 min) when they switched to another app */
     NET_CHECKS = 8,              /* hash checks kept (the other side is at most a period ahead) */
     NET_NOTICE_FRAMES = 30,      /* waiting this long (0.5 s): say so */
 };
@@ -57,6 +58,7 @@ static struct {
     uint32_t levels;            /* level seeds handed out */
     uint32_t stalled;           /* frames waited in a row */
     bool in_game;               /* between net_game_begin and net_game_end */
+    bool remote_away;           /* the other player's game is hidden (another app or tab) */
     bool remote_done;           /* the other side sent BYE */
     uint32_t remote_done_frame;
     Check checks[NET_CHECKS];
@@ -81,16 +83,29 @@ static bool tracing(void) {
     return trace;
 }
 
+/* Frames to wait for the other player before giving up: NET_STALL_LIMIT, or NET_AWAY_LIMIT while they're
+ * away. FB_NET_STALL=s and FB_NET_AWAY=s (seconds) change them, for tests that can't wait minutes. */
+static int stall_limit(bool away) {
+    static int limits[2] = {-1, -1};
+    int *limit = &limits[away];
+    if (*limit < 0) {
+        const char *s = getenv(away ? "FB_NET_AWAY" : "FB_NET_STALL");
+        int seconds = s ? atoi(s) : 0;
+        *limit = seconds > 0 ? seconds * 60 : away ? NET_AWAY_LIMIT : NET_STALL_LIMIT;
+    }
+    return *limit;
+}
+
 static const char *const end_names[] = {
     "none", "no online play here", "no such room", "room full", "the other player left",
-    "connection lost", "the games differ", "bad message",
+    "connection lost", "the games differ", "bad message", "another version",
 };
 
 /* The online session is over (`why`: NET_END_*): the game in progress, if
  * any, ends (g_session.quit), and the menu can say why. */
 static void net_end(int why) {
     if (net.state == NET_OFF || net.state == NET_ENDED) return;
-    fprintf(stderr, "fb: online play ended: %s\n", why >= 0 && why <= NET_END_PROTOCOL ? end_names[why] : "?");
+    fprintf(stderr, "fb: online play ended: %s\n", why >= 0 && why <= NET_END_VERSION ? end_names[why] : "?");
     if (net.stalled >= NET_NOTICE_FRAMES) net_platform_waiting(false);
     if (net.state == NET_PLAYING) g_session.quit = 1;
     net.state = NET_ENDED;
@@ -223,6 +238,13 @@ void net_on_closed(int why) {
     net_end(why);
 }
 
+void net_on_away(bool away) {
+    if (net.state != NET_READY && net.state != NET_PLAYING) return;
+    net.remote_away = away;
+    /* back: the usual wait for them counts from now (their game's data comes after this message) */
+    if (!away && net.stalled > NET_NOTICE_FRAMES) net.stalled = NET_NOTICE_FRAMES;
+}
+
 /* ------------------------------------------------------------- the game */
 void net_game_begin(void) {
     if (net.state != NET_READY) return;
@@ -275,7 +297,7 @@ bool net_frame_begin(void) {
     }
     flush_input();   /* the other side may be waiting for it too */
     if (net.stalled + 1 == NET_NOTICE_FRAMES) net_platform_waiting(true);
-    if (net.remote_done || ++net.stalled > NET_STALL_LIMIT) {
+    if (net.remote_done || ++net.stalled > (uint32_t)stall_limit(net.remote_away)) {
         /* their game ended before this frame, or they're gone */
         net_end(net.remote_done ? NET_END_DESYNC : NET_END_LOST);
         return true;   /* (the game now runs on, offline, to its end) */

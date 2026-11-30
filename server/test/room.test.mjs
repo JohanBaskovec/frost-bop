@@ -48,8 +48,8 @@ class Player {
     close() { this.ws.close(); return this.closed; }
 }
 
-async function createRoom(level = 14, difficulty = 1) {
-    const host = new Player(`/api/salle?niveau=${level}&difficulte=${difficulty}`);
+async function createRoom(level = 14, difficulty = 1, version = "") {
+    const host = new Player(`/api/salle?niveau=${level}&difficulte=${difficulty}${version && `&v=${version}`}`);
     const room = await host.type("room");
     return { host, room };
 }
@@ -95,6 +95,7 @@ test("plain requests get HTTP errors", async () => {
     assert.equal(await upgradeStatus("/api/salle/AB1"), 404);
     assert.equal(await upgradeStatus("/api/salle/ABCDEF"), 404);
     assert.equal(await upgradeStatus("/api/salle/ABCDI"), 404);   /* no I in codes */
+    assert.equal(await upgradeStatus("/api/salle?niveau=0&difficulte=0&v=a%20b"), 400);
 });
 
 /* ---------------------------------------------------------------- rooms */
@@ -208,4 +209,29 @@ test("rooms are separate", async () => {
     assert.equal(a.guest.messages.filter(m => m instanceof Uint8Array).length, 1);
     for (const r of [a, b]) r.host.close();
     await Promise.all([a.guest.closed, b.guest.closed]);
+});
+
+test("only the same game version can join", async () => {
+    const { host, room } = await createRoom(0, 0, "abc123");
+    const other = new Player(`/api/salle/${room.code}?v=def456`);
+    assert.deepEqual(await other.type("error"), { t: "error", error: "version" });
+    assert.equal(await other.closed, 4026);
+    const none = new Player(`/api/salle/${room.code}`);   /* (an old page, sending none) */
+    assert.equal((await none.type("error")).error, "version");
+    await quietly(none.closed);
+    const same = new Player(`/api/salle/${room.code}?v=abc123`);
+    await Promise.all([host.type("start"), same.type("start")]);
+    host.close();
+    await same.closed;
+});
+
+test("away and back are passed on to the other player", async () => {
+    const { host, guest } = await startedRoom();
+    guest.send(JSON.stringify({ t: "away", away: true }));
+    assert.deepEqual(await host.type("away"), { t: "away", away: true });
+    guest.send(JSON.stringify({ t: "away", away: false, extra: "x".repeat(100) }));
+    await host.next(m => m.t === "away" && m.away === false, "back");
+    assert.equal(guest.messages.some(m => m.t === "away"), false, "not sent back to the sender");
+    host.close();
+    await guest.closed;
 });

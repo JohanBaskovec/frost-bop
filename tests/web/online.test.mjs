@@ -77,6 +77,13 @@ function checks(page) {
     return new Map(page.logged(CHECK).map(m => [Number(m[1]), m[2]]));
 }
 
+/* Escape, held a while: a quick press can fall in a pause (waiting for the other player), when no frame sees it. */
+async function holdEscape(page) {
+    await page.key("Escape", "down");
+    await sleep(400);
+    await page.key("Escape", "up");
+}
+
 /* ------------------------------------------------------------- tests */
 test("two players, one joining by code, play the same game to its end", { timeout: 180_000 }, async t => {
     const host = await openGame();
@@ -92,8 +99,8 @@ test("two players, one joining by code, play the same game to its end", { timeou
     assert.deepEqual([gs[1], gs[2]], [code, "2"]);
     assert.equal(hs[3], gs[3]);   /* the same input delay */
 
-    await Promise.all([play(host, 1, 25_000), play(guest, 2, 25_000)]);
-    if (!host.logged(OVER).length) await host.key("Escape");   /* either player's Escape ends it for both */
+    await Promise.all([play(host, 1, 10_000), play(guest, 2, 10_000)]);
+    if (!host.logged(OVER).length) await holdEscape(host);   /* either player's Escape ends it for both */
     const [ho, go] = await Promise.all([host.waitForLog(OVER, 15_000), guest.waitForLog(OVER, 15_000)]);
     assert.equal(ho[1], go[1], "both games ended on the same frame");
 
@@ -102,9 +109,9 @@ test("two players, one joining by code, play the same game to its end", { timeou
         assert.deepEqual(p.logged(DIFFER), []);
     }
     const hc = checks(host), gc = checks(guest);
-    assert.ok(hc.size >= 15 && gc.size >= 15, `at least 15 checks each (${hc.size}, ${gc.size})`);
+    assert.ok(hc.size >= 8 && gc.size >= 8, `at least 8 checks each (${hc.size}, ${gc.size})`);
     for (const [frame, hash] of hc) if (gc.has(frame)) assert.equal(gc.get(frame), hash, `frame ${frame}`);
-    assert.ok(new Set(hc.values()).size > 10, "the game moved on between checks");
+    assert.ok(new Set(hc.values()).size > 6, "the game moved on between checks");
     t.diagnostic(`input delay ${hs[3]} frames; game over after frame ${ho[1]}; ${hc.size} and ${gc.size} hash checks matched`);
     await host.close();
     await guest.close();

@@ -27,20 +27,35 @@ Escape leaves a game or quits from the menu; the mouse picks menu items.
 Gamepads 1 and 2 control players 1 and 2. Alt+Enter toggles fullscreen.
 
 On touch screens, the web version has on-screen buttons beside the picture
-(under it, held upright): a pad on the left (slide between arrows; the
-diagonals press two), a fire button on the right, fullscreen at the top left
-and a cross at the top right (Escape: leave the game, or quit from the
-menu, which goes back to the start page). They play player 1; tapping the
-picture picks menu items.
+(under it, held upright, with a hint to turn the phone): a pad on the left
+(slide between arrows; the diagonals press two), a fire button on the
+right (it shows the shot, drawn from the game's sprites: the ice rope, or
+the laser while the player has that bonus), fullscreen and the buttons' settings (size, opacity, left-handed:
+kept in the browser) at the top left, and a cross at the top right (tap it
+twice: Escape, which leaves the game, or quits from the menu back to the
+start page). They play player 1; tapping the picture picks menu items, and
+a text field brings up the phone's keyboard for passwords and room codes.
+Being hit makes the phone vibrate (where the browser can), and the screen
+stays on while the game is open.
+
+The web version can be installed as an app (the start page's button, or on
+an iPhone, Share then Add to Home Screen). Its service worker
+(`web/sw.js`) keeps the game in the browser after the first visit, so it
+starts at once, even offline; a new version is fetched in the background
+and used from the next start.
 
 **Online (web version):** click the players item until it says EN LIGNE,
 then NOUVELLE PARTIE (or type a password to start from its level). CREER
-UNE SALLE gives a room code and COPIER LE LIEN a link to send; the other
+UNE SALLE gives a room code and COPIER LE LIEN a link to send (PARTAGER LE
+LIEN on phones: the share sheet); the other
 player opens the link, or picks REJOINDRE UNE SALLE and types the code. The
 game starts when both are there: the room's creator is player 1, the other
 player 2, each with their own player 1 keys or first gamepad. Inputs take
 effect a few frames later (more on slower connections); the game pauses
-when the other player's input is late.
+when the other player's input is late, and ends after 30 seconds without
+it, or 3 minutes if they've switched to another app. Both players need the
+same version of the game (else: VERSIONS DIFFERENTES : RECHARGEZ; reloading
+the page gets the new one).
 
 Keys can be changed in `controls.json` in the save directory (`$FB_SAVE`,
 else `~/.local/share/frostbop/` on Linux, `~/Library/Application
@@ -92,12 +107,19 @@ through the game's menu, play, and must see the same game throughout
 (their state hashes are compared every second); also links, a player
 leaving, and rooms that are full or don't exist. Other tests there check
 the on-screen buttons on emulated phones and tablets (never over the
-picture, and they press the game's keys):
+picture, they press the game's keys, the cross, settings, keyboard and
+sharing), and the app: offline starts, the version check, the other player
+away, the screen kept on:
 
 ```sh
 node --test server/test/*.test.mjs
-node --test tests/web/*.test.mjs     # needs Chrome (CHROME=path) and build-web/
+node --test --test-concurrency=1 tests/web/*.test.mjs   # needs Chrome (CHROME=path) and build-web/
 ```
+
+(Each game page renders in software, so the files go one at a time: side
+by side, a busy machine can make the timing-sensitive ones fail. The tests
+shorten the waits for the other player with `FB_NET_STALL` and
+`FB_NET_AWAY`, in seconds, passed as `?env=FB_NET_STALL=3,FB_NET_AWAY=20`.)
 
 ### In the browser
 
@@ -118,7 +140,9 @@ the data script) and a page reload show the change.
 ### On Cloudflare
 
 `web/deploy.sh` builds the web version, puts it in `build-web/site/`
-(`index.html` and `frostbop-data.js`) and deploys it with `wrangler deploy`
+(`web/stage.mjs`: `index.html`, `frostbop-data.js`, the service worker,
+the app manifest and icons, with the game's version, a hash of the page and
+its data, in the page and the service worker) and deploys it with `wrangler deploy`
 as the `frost-bop` Worker in Workers & Pages (`wrangler.jsonc`: the static
 files, plus the online rooms under `/api/`). It needs Node.js and a
 one-time `npx wrangler login`; `EMSDK` defaults to `~/emsdk`.
@@ -138,6 +162,6 @@ secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 | `host/` | frame scheduler, virtual clock, SDL window and input, audio mixer, files; `third_party/stb_vorbis.c` (Ogg) |
 | `data/` | the game data: `*.png` pictures, `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `sound_n.ogg` |
 | `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
-| `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, and `deploy.sh` (Cloudflare) |
+| `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, the app's service worker (`sw.js`), manifest and icons (`icons/`, from `data/menu.png`'s logo), `stage.mjs` (the site's files) and `deploy.sh` (Cloudflare) |
 | `server/` | the Cloudflare Worker for online play: `worker.js` (routes), `room.js` (a room, one Durable Object each, and its messages), `protocol.js`, `test/` |
-| `tests/` | the unit tests (`test_*.c`, list in `tests.h`); `web/`: the online play tests in headless Chrome (`browser.mjs` drives it, `wrangler.mjs` runs the room server) |
+| `tests/` | the unit tests (`test_*.c`, list in `tests.h`); `web/`: the web version's tests in headless Chrome (`online`, `touch`, `app`; `browser.mjs` drives it, `wrangler.mjs` runs the room server) |

@@ -12,7 +12,7 @@
 
 /* The page passes NET_END_* as numbers: they must stay these. */
 _Static_assert(NET_END_UNAVAILABLE == 1 && NET_END_NOT_FOUND == 2 && NET_END_FULL == 3 && NET_END_LEFT == 4 &&
-                   NET_END_LOST == 5,
+                   NET_END_LOST == 5 && NET_END_VERSION == 8,
                "web/shell.html's NET_END values");
 
 static uint8_t buffer[2048];
@@ -32,6 +32,7 @@ EMSCRIPTEN_KEEPALIVE void fb_net_data(int n) {
     if (n > 0 && n <= (int)sizeof buffer) net_on_data(buffer, n);
 }
 EMSCRIPTEN_KEEPALIVE void fb_net_closed(int why) { net_on_closed(why); }
+EMSCRIPTEN_KEEPALIVE void fb_net_away(int away) { net_on_away(away != 0); }
 
 EM_JS(int, js_net_available, (void), { return Module.fbNet ? Module.fbNet.available() : 0; });
 EM_JS(void, js_net_connect, (const char *path), {
@@ -54,6 +55,7 @@ EM_JS(void, js_net_copy_link, (const char *code), {
     Module.fbNet.copyLink(s);
 });
 EM_JS(void, js_net_waiting, (int waiting), { Module.fbNet.waiting(!!waiting); });
+EM_JS(int, js_net_link_shares, (void), { return Module.fbNet && Module.fbNet.shares() ? 1 : 0; });
 
 bool net_platform_available(void) { return js_net_available() != 0; }
 void net_platform_connect(const char *path) { js_net_connect(path); }
@@ -62,6 +64,7 @@ void net_platform_close(void) { js_net_close(); }
 bool net_platform_take_link(char *code, int size) { return js_net_take_link(code, size) != 0; }
 void net_platform_copy_link(const char *code) { js_net_copy_link(code); }
 void net_platform_waiting(bool waiting) { js_net_waiting(waiting); }
+bool net_platform_link_shares(void) { return js_net_link_shares() != 0; }
 
 #else
 
@@ -72,5 +75,6 @@ void net_platform_close(void) {}
 bool net_platform_take_link(char *code, int size) { (void)code, (void)size; return false; }
 void net_platform_copy_link(const char *code) { (void)code; }
 void net_platform_waiting(bool waiting) { (void)waiting; }
+bool net_platform_link_shares(void) { return false; }
 
 #endif

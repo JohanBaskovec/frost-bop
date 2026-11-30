@@ -18,11 +18,7 @@ export EMSDK
 cmake --preset web
 cmake --build --preset web
 
-# The site: the page as index.html, and the data script it loads.
-site=build-web/site
-rm -rf "$site"
-mkdir -p "$site"
-cp build-web/frostbop.html "$site/index.html"
-cp build-web/frostbop-data.js "$site/"
+# The site (build-web/site): the page as index.html, its data, the service worker, the app manifest and icons.
+node web/stage.mjs build-web build-web/site
 
 npx --yes wrangler@4 deploy "$@"

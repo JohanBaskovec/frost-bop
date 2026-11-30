@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Frost Bop</title>
+<meta name="theme-color" content="#111111">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Frost Bop">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
   html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 15px/1.45 system-ui, sans-serif; }
   main { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; gap: 14px; padding: 12px; box-sizing: border-box; }
@@ -21,6 +29,9 @@
   #waiting { display: none; position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); pointer-events: none;
              background: rgba(0, 0, 0, 0.75); color: #fff; padding: 10px 22px; border-radius: 8px; font-size: 20px; }
   body.playing.waiting #waiting { display: block; }
+  #install-row { position: fixed; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); text-align: center; }
+  #install-hint { max-width: 22em; margin: 8px auto 0; }
+  body.playing #install-row { display: none; }
   #log { max-width: 640px; max-height: 9em; overflow: auto; white-space: pre-wrap; font: 12px monospace; color: #c88; margin: 0; }
 
   /* On-screen buttons, on touch screens (body.touch). The picture is 4:3, so they go in the bars
@@ -40,27 +51,78 @@
   .corner { top: max(10px, env(safe-area-inset-top)); width: 44px; height: 44px; padding: 0; border-radius: 10px; z-index: 2; }
   #t-full { left: max(10px, env(safe-area-inset-left)); }
   #t-quit { right: max(10px, env(safe-area-inset-right)); width: 34px; height: 34px; border-radius: 50%; }
+  #t-quit.armed { background: rgba(230, 70, 60, 0.75); border-color: #fff; }
+  #t-quit-hint { display: none; top: calc(max(10px, env(safe-area-inset-top)) + 40px); right: max(10px, env(safe-area-inset-right));
+                 max-width: calc(var(--side, 150px) - 20px); text-align: right; padding: 4px 10px; border-radius: 6px; font-size: 13px;
+                 background: rgba(0, 0, 0, 0.75); pointer-events: none; z-index: 2; }
+  @media (orientation: portrait) {   /* (between the corners, in the rotation hint's place: under the cross is the picture) */
+    #t-quit-hint { top: max(14px, env(safe-area-inset-top)); right: auto; left: 50%; transform: translateX(-50%);
+                   max-width: calc(100vw - 250px); box-sizing: border-box; text-align: center; font-size: 12px; }
+    #t-quit.armed ~ #t-rotate { display: none !important; }
+  }
+  #t-quit.armed + #t-quit-hint { display: block; }
+  #t-gear { left: calc(max(10px, env(safe-area-inset-left)) + 54px); }
+  #t-full[hidden] + #t-gear { left: max(10px, env(safe-area-inset-left)); }
+  @media (display-mode: fullscreen), (display-mode: standalone) {   /* installed: already full screen */
+    #t-full { display: none; }
+    #t-gear { left: max(10px, env(safe-area-inset-left)); }
+  }
+  #t-pad, #t-fire { opacity: var(--alpha, 1); }
+  #t-settings { display: none; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; padding: 14px 18px;
+                border-radius: 10px; background: rgba(20, 20, 20, 0.95); font-size: 16px; min-width: 240px; }
+  #t-settings.open { display: block; }
+  #t-settings label { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 8px 0; }
+  #t-settings input[type=range] { width: 130px; }
+  #t-settings input[type=checkbox] { width: 22px; height: 22px; }
+  #t-settings button { width: 100%; margin-top: 8px; }
+  #t-text { display: none; left: 50%; transform: translateX(-50%); top: max(10px, env(safe-area-inset-top)); z-index: 2;
+            width: min(280px, calc(100vw - 250px)); height: 40px; padding: 0 10px; border-radius: 8px; font: 20px/1 monospace;
+            text-transform: uppercase; letter-spacing: 3px; background: rgba(0, 0, 0, 0.8); color: #fff; }
+  #t-text.on { display: block; }
+  #t-rotate { display: none; }
+  @media (orientation: portrait) {
+    body.touch.playing #t-rotate:not(.gone) { display: flex; align-items: center; gap: 8px; top: max(14px, env(safe-area-inset-top));
+      left: 50%; transform: translateX(-50%); max-width: calc(100vw - 250px); box-sizing: border-box; padding: 4px 10px; border-radius: 8px; font-size: 12px;
+      background: rgba(0, 0, 0, 0.6); z-index: 1; }
+    body.touch.playing #t-rotate svg { width: 22px; height: 22px; flex: none; margin: 0; }
+    #t-text.on ~ #t-rotate { display: none !important; }
+  }
   #t-pad { width: var(--pad); height: var(--pad); border-radius: 50%; display: grid;
            grid-template: repeat(3, 1fr) / repeat(3, 1fr); }
   #t-pad span { display: flex; align-items: center; justify-content: center; border-radius: 30%; pointer-events: none; }
   #t-pad span svg { width: 60%; height: 60%; }
   #t-pad .up { grid-area: 1 / 2; } #t-pad .left { grid-area: 2 / 1; } #t-pad .right { grid-area: 2 / 3; } #t-pad .down { grid-area: 3 / 2; }
-  #t-fire { width: var(--fire); height: var(--fire); border-radius: 50%; padding: 0; background: rgba(230, 70, 60, 0.30);
-            border-color: rgba(255, 140, 120, 0.6); }
-  #t-fire.on { background: rgba(230, 70, 60, 0.70); }
+  /* The fire button: an icy button with the shot the player fires on it (the game's own sprites, fireIcons) */
+  #t-fire { width: var(--fire); height: var(--fire); border-radius: 50%; padding: 0; overflow: hidden;
+            background: radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 32%),
+                        radial-gradient(circle at 50% 55%, rgba(215, 245, 255, 0.92), rgba(110, 185, 235, 0.92) 75%);
+            border: 3px solid rgba(255, 255, 255, 0.9);
+            box-shadow: inset 0 -7px 12px rgba(30, 90, 170, 0.55), 0 0 14px rgba(150, 220, 255, 0.45); }
+  #t-fire.on { transform: scale(0.94);
+               background: radial-gradient(circle at 50% 55%, rgba(170, 225, 255, 0.95), rgba(60, 140, 215, 0.95) 75%);
+               box-shadow: inset 0 7px 14px rgba(20, 60, 140, 0.6), 0 0 24px rgba(170, 235, 255, 0.95); }
+  #t-fire img { display: block; margin: auto; height: 76%; image-rendering: pixelated; pointer-events: none;
+                filter: drop-shadow(0 1px 1px rgba(0, 30, 90, 0.5)); }
+  #t-fire.laser { border-color: rgba(255, 235, 120, 1); box-shadow: inset 0 -7px 12px rgba(30, 90, 170, 0.55), 0 0 18px rgba(255, 225, 110, 0.75); }
+  #t-fire.laser img { height: 54%; }
+  #t-fire svg { color: #1d4f8f; }
   @media (orientation: landscape) {
-    body.touch.playing { --side: clamp(150px, 15vw, 190px); --pad: min(calc(var(--side) - 16px), 54dvh);
-                         --fire: min(calc(var(--side) - 36px), 38dvh); }
+    body.touch.playing { --side: calc(clamp(150px, 15vw, 190px) * var(--scale, 1)); --pad: min(calc(var(--side) - 16px), calc(54dvh * var(--scale, 1)));
+                         --fire: min(calc(var(--side) - 36px), calc(38dvh * var(--scale, 1))); }
     body.touch.playing #canvas { width: min(calc(100vw - 2 * var(--side)), calc(100dvh * 4 / 3)) !important; }
     #t-pad { left: calc((var(--side) - var(--pad)) / 2); bottom: max(8dvh, env(safe-area-inset-bottom)); }
     #t-fire { right: calc((var(--side) - var(--fire)) / 2); bottom: calc(max(8dvh, env(safe-area-inset-bottom)) + (var(--pad) - var(--fire)) / 2); }
+    body.lefty #t-pad { left: auto; right: calc((var(--side) - var(--pad)) / 2); }
+    body.lefty #t-fire { right: auto; left: calc((var(--side) - var(--fire)) / 2); }
   }
   @media (orientation: portrait) {
-    body.touch.playing { --pad: min(46vw, calc(100dvh - 75vw - 90px)); --fire: min(30vw, calc(var(--pad) * 0.7)); }
+    body.touch.playing { --pad: min(calc(46vw * var(--scale, 1)), 50vw, calc(100dvh - 75vw - 90px)); --fire: min(calc(30vw * var(--scale, 1)), 36vw, calc(var(--pad) * 0.7)); }
     body.touch.playing main { justify-content: flex-start; padding-top: max(64px, env(safe-area-inset-top)); }
     body.touch.playing #canvas { width: 100vw !important; }
     #t-pad { left: 4vw; bottom: max(20px, env(safe-area-inset-bottom)); }
     #t-fire { right: 7vw; bottom: calc(max(20px, env(safe-area-inset-bottom)) + (var(--pad) - var(--fire)) / 2); }
+    body.lefty #t-pad { left: auto; right: 4vw; }
+    body.lefty #t-fire { right: auto; left: 7vw; }
   }
 </style>
 </head>
@@ -71,6 +133,10 @@
     <p><button class="primary" id="play" disabled>Play</button></p>
     <p id="status" class="small">Loading…</p>
   </section>
+  <footer id="install-row">   <!-- (fixed: showing it doesn't move the Play button) -->
+    <button id="install" hidden>Installer l'application</button>
+    <p id="install-hint" class="small" hidden>Pour l'installer : bouton Partager, puis « Sur l'écran d'accueil ».</p>
+  </footer>
   <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
   <div id="bar" class="small">
     <button id="fullscreen">Fullscreen</button>
@@ -78,14 +144,26 @@
   </div>
   <div id="touch">
     <button id="t-full" class="corner" aria-label="Plein écran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    <button id="t-gear" class="corner" aria-label="Réglages des boutons"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
     <button id="t-quit" class="corner" aria-label="Quitter"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div id="t-quit-hint">Encore une fois pour quitter</div>
+    <input id="t-text" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"
+           enterkeyhint="go" placeholder="Écrire ici" aria-label="Texte">
+    <div id="t-rotate"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M3 15a9 9 0 0 0 6 6M21 9a9 9 0 0 0-6-6"/></svg>
+      <span>Tournez le téléphone</span></div>
+    <div id="t-settings" role="dialog" aria-label="Réglages des boutons">
+      <label>Taille <input id="s-scale" type="range" min="70" max="130" step="5"></label>
+      <label>Opacité <input id="s-alpha" type="range" min="20" max="100" step="5"></label>
+      <label>Gaucher (tir à gauche) <input id="s-lefty" type="checkbox"></label>
+      <button id="s-close">OK</button>
+    </div>
     <div id="t-pad" role="group" aria-label="Directions">
       <span class="up"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></span>
       <span class="left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
       <span class="right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span>
       <span class="down"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></span>
     </div>
-    <button id="t-fire" aria-label="Tir"><svg viewBox="0 0 24 24"><path d="M12 20V5M7 10l5-5 5 5"/></svg></button>
+    <button id="t-fire" aria-label="Tir"><svg viewBox="0 0 24 24"><path d="M12 20V5M7 10l5-5 5 5"/></svg><img alt="" hidden></button>
   </div>
   <div id="waiting">En attente de l'autre joueur…</div>
   <pre id="log"></pre>
@@ -106,6 +184,11 @@ function log(text) {
 function status(text) { $("status").textContent = text; }
 
 let ready = false, started = false;
+/* Leaving the page (a reload, another page): the game is told to quit then, which mustn't reload it again. */
+let leaving = false;
+addEventListener("beforeunload", () => (leaving = true));
+addEventListener("pagehide", () => (leaving = true));
+addEventListener("pageshow", () => (leaving = false));
 
 async function start() {
   if (started || !ready) return;
@@ -121,6 +204,7 @@ async function start() {
     FS.writeFile("/replay.fbr", new Uint8Array(await (await fetch(params.get("replay"))).arrayBuffer()));
   document.body.classList.add("playing");
   $("canvas").focus();
+  keepAwake();
   Module.callMain([]);
 }
 
@@ -189,7 +273,23 @@ function holdButton(el, onPress, onRelease) {
 }
 holdButton($("t-fire"), () => { touchKeys.set(KEY.SPACE, true); $("t-fire").classList.add("on"); },
                         () => { touchKeys.set(KEY.SPACE, false); $("t-fire").classList.remove("on"); });
-holdButton($("t-quit"), () => touchKeys.set(KEY.ESCAPE, true), () => touchKeys.set(KEY.ESCAPE, false));
+/* The cross asks first: Escape on a second tap within QUIT_CONFIRM_MS (online, it ends the game for both). */
+const QUIT_CONFIRM_MS = 2500;
+const quit = { armed: null, pressed: false };
+function quitArm(on) {
+  clearTimeout(quit.armed);
+  quit.armed = on ? setTimeout(() => quitArm(false), QUIT_CONFIRM_MS) : null;
+  $("t-quit").classList.toggle("armed", on);
+}
+holdButton($("t-quit"), () => {
+  if (quit.armed === null) return quitArm(true);
+  quitArm(false);
+  quit.pressed = true;
+  touchKeys.set(KEY.ESCAPE, true);
+}, () => {
+  if (quit.pressed) touchKeys.set(KEY.ESCAPE, false);
+  quit.pressed = false;
+});
 holdButton($("t-full"), toggleFullscreen, () => {});
 
 /* The pad: where the finger is from its centre picks the arrows: straight within 30 degrees of
@@ -210,13 +310,148 @@ function padAim(e) {
   padSet({ [KEY.RIGHT]: Math.abs(a) < 60, [KEY.LEFT]: Math.abs(a) > 120, [KEY.DOWN]: a > 30 && a < 150, [KEY.UP]: a < -30 && a > -150 });
 }
 const padFinger = holdButton(pad, padAim, () => padSet({}));
+
+/* The fire button's pictures, made from the game's sprites (bobbles.png, its frames in sprites.json; magenta
+ * is see-through): the ice rope under the harpoon's head, or with the laser bonus three laser bolts. The game
+ * says which (fbFireButton: game.h's FIRE_*). */
+const FIRE_HARPOON = 0, FIRE_LASER = 1;
+const SPRITE = { ROPE: 0, LASER: 1, HARPOON_HEAD: 5 };   /* (draw.c's FRAME_*; the head at its biggest) */
+const fireIcons = { urls: null, shown: FIRE_HARPOON };
+async function makeFireIcons() {
+  const read = name => Module.FS.readFile("/fb/data/" + name);
+  const sheet = JSON.parse(new TextDecoder().decode(read("sprites.json"))).sheets.bobbles;
+  const image = await createImageBitmap(new Blob([read(sheet.image)], { type: "image/png" }));
+  const icon = (w, h, parts) => {   /* parts: [frame, x, y] */
+    const c = document.createElement("canvas");
+    Object.assign(c, { width: w, height: h });
+    const g = c.getContext("2d");
+    for (const [frame, x, y] of parts) {
+      const [l, t, r, b] = sheet.frames[frame].rect;
+      g.drawImage(image, l, t, r - l, b - t, x, y, r - l, b - t);
+    }
+    const px = g.getImageData(0, 0, w, h);
+    for (let i = 0; i < px.data.length; i += 4)
+      if (px.data[i] === 255 && px.data[i + 1] === 0 && px.data[i + 2] === 255) px.data[i + 3] = 0;
+    g.putImageData(px, 0, 0);
+    return c.toDataURL();
+  };
+  fireIcons.urls = {
+    [FIRE_HARPOON]: icon(24, 46, [[SPRITE.ROPE, 4, 14], [SPRITE.ROPE, 4, 30], [SPRITE.HARPOON_HEAD, 0, 0]]),
+    [FIRE_LASER]: icon(48, 30, [[SPRITE.LASER, 0, 8], [SPRITE.LASER, 16, 0], [SPRITE.LASER, 32, 8]]),   /* (from the hat and both hands) */
+  };
+  showFire(fireIcons.shown);
+}
+function showFire(fire) {
+  fireIcons.shown = fire;
+  const button = $("t-fire"), img = button.querySelector("img");
+  button.classList.toggle("laser", fire === FIRE_LASER);
+  button.setAttribute("aria-label", fire === FIRE_LASER ? "Tir (laser)" : "Tir");
+  if (!fireIcons.urls) return;
+  img.src = fireIcons.urls[fire];
+  img.hidden = false;
+  button.querySelector("svg").style.display = "none";
+}
 pad.addEventListener("pointermove", e => { if (padFinger(e.pointerId)) padAim(e); });
+
+/* The buttons' settings (the gear): size, opacity, left-handed (pad on the right), kept in this browser. */
+const SETTINGS_KEY = "frostbop.touch";
+const settings = { scale: 100, alpha: 100, lefty: false };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch { /* none yet */ }
+function applySettings() {
+  settings.scale = Math.min(130, Math.max(70, Number(settings.scale) || 100));
+  settings.alpha = Math.min(100, Math.max(20, Number(settings.alpha) || 100));
+  root.style.setProperty("--scale", settings.scale / 100);
+  root.style.setProperty("--alpha", settings.alpha / 100);
+  document.body.classList.toggle("lefty", !!settings.lefty);
+  $("s-scale").value = settings.scale;
+  $("s-alpha").value = settings.alpha;
+  $("s-lefty").checked = !!settings.lefty;
+}
+function changeSettings() {
+  Object.assign(settings, { scale: Number($("s-scale").value), alpha: Number($("s-alpha").value), lefty: $("s-lefty").checked });
+  applySettings();
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* private mode */ }
+}
+for (const id of ["s-scale", "s-alpha", "s-lefty"]) $(id).addEventListener("input", changeSettings);
+$("t-gear").onclick = () => { touchKeys.releaseAll(); $("t-settings").classList.toggle("open"); };
+$("s-close").onclick = () => $("t-settings").classList.remove("open");
+applySettings();
+
+/* Typing (a password, a room's code) on a phone: the game asks for a text field (fbTextEntry), whose
+ * typing goes to the game as characters (fb_char), one per frame or so, as the game takes one at a time. */
+const text = $("t-text");
+const textOut = { queue: [], timer: null };
+function sendChar(ch) {
+  textOut.queue.push(ch);
+  if (textOut.timer) return;
+  const next = () => {
+    if (!textOut.queue.length) return (textOut.timer = null);
+    Module._fb_char?.(textOut.queue.shift().charCodeAt(0));
+    textOut.timer = setTimeout(next, 40);
+  };
+  next();
+}
+let textWas = "";
+text.addEventListener("input", () => {
+  const now = text.value.toUpperCase();
+  let same = 0;
+  while (same < now.length && same < textWas.length && now[same] === textWas[same]) same++;
+  for (let i = same; i < textWas.length; i++) sendChar("\b");
+  for (const ch of now.slice(same)) if (ch.charCodeAt(0) < 128) sendChar(ch);
+  textWas = now;
+});
+for (const type of ["keydown", "keyup", "keypress"])   /* a real keyboard's keys reach the game through the field only */
+  text.addEventListener(type, e => {
+    e.stopPropagation();
+    if (type === "keydown" && e.key === "Enter") { e.preventDefault(); sendChar("\r"); }
+    if (type === "keydown" && e.key === "Escape") { e.preventDefault(); Module._fb_char?.(27); }
+  });
+const textEntry = on => {
+  if (!document.body.classList.contains("touch")) return;
+  text.classList.toggle("on", on);
+  text.value = textWas = "";
+  if (on) text.focus({ preventScroll: true });
+  else if (document.activeElement === text) { text.blur(); $("canvas").focus(); }
+};
+$("t-rotate").onclick = () => $("t-rotate").classList.add("gone");
+
+/* The screen stays on while the game is open (Screen Wake Lock). */
+const wake = { lock: null };
+async function keepAwake() {
+  if (!started || document.hidden || wake.lock || !navigator.wakeLock) return;
+  try {
+    wake.lock = await navigator.wakeLock.request("screen");
+    wake.lock.addEventListener("release", () => (wake.lock = null));
+  } catch { /* refused (battery saver...) */ }
+}
+document.addEventListener("visibilitychange", keepAwake);
+
+/* Installing it as an app: the browser's prompt (Chrome, Android), or how to on an iPhone. */
+const standalone = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || navigator.standalone;
+let installPrompt = null;
+addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  installPrompt = e;
+  $("install").hidden = false;
+});
+$("install").onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => {});
+  installPrompt = null;
+  $("install").hidden = true;
+};
+addEventListener("appinstalled", () => ($("install").hidden = true));
+if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) $("install-hint").hidden = false;
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !params.has("nosw"))
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(e => console.log("no service worker: " + e)));
 
 /* Online play (game/platform/net_link.c calls these): the WebSocket to a
  * room on this page's server (server/room.js). The room's text messages
  * are handled here (pings answered at once); binary ones are the game's.
  * Text and data go to the game through its buffer (fb_net_buffer). */
-const NET_END = { NOT_FOUND: 2, FULL: 3, LEFT: 4, LOST: 5 };   /* game.h's NET_END_* */
+const NET_END = { NOT_FOUND: 2, FULL: 3, LEFT: 4, LOST: 5, VERSION: 8 };   /* game.h's NET_END_* */
+const VERSION = "@FB_VERSION@";   /* the game's version (web/stage.mjs): only the same ones play together */
 const linkCode = (params.get("salle") || "").toUpperCase();
 const fbNet = {
   ws: null,
@@ -237,8 +472,10 @@ const fbNet = {
     Module.HEAPU8.set(bytes, Module._fb_net_buffer());
     return true;
   },
+  remoteAway: false,
   connect(path) {
     this.close();
+    if (!VERSION.startsWith("@")) path += (path.includes("?") ? "&" : "?") + "v=" + VERSION;
     const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + path);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
@@ -264,31 +501,58 @@ const fbNet = {
         this.toGame(new TextEncoder().encode(m.code));
         Module._fb_net_room(m.role === "guest" ? 1 : 0, m.code.length, m.level, m.difficulty);
         break;
-      case "start": Module._fb_net_start(m.seed >>> 0, m.delay); break;
+      case "start":
+        Module._fb_net_start(m.seed >>> 0, m.delay);
+        if (document.hidden) this.away(true);
+        break;
+      case "away":
+        this.remoteAway = !!m.away;
+        Module._fb_net_away(this.remoteAway ? 1 : 0);
+        this.showWaiting();
+        break;
       case "left": closed(NET_END.LEFT); break;
-      case "error": closed(m.error === "pleine" ? NET_END.FULL : NET_END.NOT_FOUND); break;
+      case "error": closed(m.error === "pleine" ? NET_END.FULL : m.error === "version" ? NET_END.VERSION : NET_END.NOT_FOUND); break;
       }
     };
     ws.onclose = ws.onerror = () => closed(NET_END.LOST);
   },
   send(bytes) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(bytes); },
+  away(on) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: "away", away: on })); },
   close() {
     const ws = this.ws;
     this.ws = null;
     if (ws) ws.close();
+    this.remoteAway = false;
     this.waiting(false);
   },
+  /* On phones the room's link goes to the share sheet (messages, mail...); elsewhere to the clipboard. */
+  shares() { return document.body.classList.contains("touch") && !!navigator.share ? 1 : 0; },
   copyLink(code) {
     const url = location.origin + location.pathname + "?salle=" + code;
     const ask = () => prompt("Le lien de la salle :", url);
-    if (navigator.clipboard) navigator.clipboard.writeText(url).catch(ask);
-    else ask();
+    const copy = () => navigator.clipboard ? navigator.clipboard.writeText(url).catch(ask) : ask();
+    if (this.shares())
+      navigator.share({ title: "Frost Bop", text: `Viens jouer à Frost Bop avec moi ! Salle ${code} :`, url })
+        .catch(e => { if (e.name !== "AbortError") copy(); });
+    else copy();
   },
-  waiting(on) { document.body.classList.toggle("waiting", on); },
+  waitingOn: false,
+  waiting(on) {
+    this.waitingOn = on;
+    this.showWaiting();
+  },
+  showWaiting() {
+    $("waiting").textContent = this.remoteAway ? "L'autre joueur s'est absenté…" : "En attente de l'autre joueur…";
+    document.body.classList.toggle("waiting", this.waitingOn);
+  },
 };
+/* This game in the background (another app, the screen off): the other player is told, and waits longer. */
+document.addEventListener("visibilitychange", () => fbNet.away(document.hidden));
 
 var Module = {
   fbNet,
+  fbTextEntry: textEntry,
+  fbFireButton: showFire,
   canvas: $("canvas"),
   print: log,
   printErr: log,
@@ -314,7 +578,7 @@ var Module = {
       $("framelog").textContent = btoa(s);
     }
     document.title = `Frost Bop (exited with code ${code})`;
-    if (code === 0 && !params.has("framelog") && !params.get("replay")) location.reload();   /* quit: back to the start */
+    if (code === 0 && !leaving && !params.has("framelog") && !params.get("replay")) location.reload();   /* quit: back to the start */
   },
   onRuntimeInitialized() {
     if (!Module.dataLoaded) {
@@ -323,6 +587,7 @@ var Module = {
     }
     ready = true;
     $("play").disabled = false;
+    makeFireIcons().catch(e => console.log("fire button pictures: " + e));
     status(fbNet.link ? `Play joins room ${fbNet.link}.` : "Saves are kept in this browser.");
     if (params.has("autostart")) start();
   },

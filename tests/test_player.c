@@ -171,3 +171,84 @@ void shots_from_before_dying_dont_free_new_ones(void) {
     fire(pl);   /* one shot at a time: nothing */
     CHECK_INT(g_world.shots[2].kind, -1);
 }
+
+/* ------------------------------------------------------------ vibration */
+static Player *hit_player(int p) {
+    Player *pl = &g_world.players[p];
+    player_spawn(pl, p, 1, 2);   /* on the floor */
+    pl->shield = 0;
+    pl->hit = 1;                 /* (as if a ball touched them) */
+    return pl;
+}
+
+void getting_hit_vibrates_the_phone(void) {
+    reset_objects();
+    stubs_reset();
+    stub_net_reset();
+    net_leave();
+    Player *pl = hit_player(0);
+    player_update(pl, 0, 0);
+    CHECK_INT(pl->dying, 1);
+    CHECK_INT(stub_vibrations, 1);
+    CHECK_INT(stub_vibration_ms, HIT_VIBRATION_MS);
+    pl = hit_player(1);          /* two players on one device: either */
+    player_update(pl, 1, 0);
+    CHECK_INT(stub_vibrations, 2);
+    pl = hit_player(0);
+    pl->shield = 100;            /* a shielded player isn't hit */
+    player_update(pl, 0, 0);
+    CHECK_INT(stub_vibrations, 2);
+}
+
+void online_only_this_devices_player_vibrates(void) {
+    reset_objects();
+    stubs_reset();
+    stub_net_reset();
+    net_leave();
+    net_join("ABCDE");           /* the guest: player 2 */
+    net_on_room(1, "ABCDE", 0, 1);
+    net_on_start(1, 3);
+    net_game_begin();
+    player_update(hit_player(0), 0, 0);   /* the host's player, on the other phone */
+    CHECK_INT(stub_vibrations, 0);
+    player_update(hit_player(1), 1, 0);
+    CHECK_INT(stub_vibrations, 1);
+    net_game_end();
+}
+
+/* ------------------------------------------------------------ fire button */
+void the_fire_button_shows_the_laser_while_the_player_has_it(void) {
+    reset_objects();
+    stubs_reset();
+    stub_net_reset();
+    net_leave();
+    player_spawn(&g_world.players[0], 0, 1, 2);
+    player_spawn(&g_world.players[1], 1, 1, 2);
+    player_show_weapon(true);
+    stub_fire_button = -1;
+    player_show_weapon(true);
+    CHECK_INT(stub_fire_button, -1);              /* told only of changes */
+    g_world.players[1].laser = 1;                 /* player 2's laser: not this button's */
+    player_show_weapon(true);
+    CHECK_INT(stub_fire_button, -1);
+    g_world.players[0].laser = 1;
+    player_show_weapon(true);
+    CHECK_INT(stub_fire_button, FIRE_LASER);
+    player_show_weapon(false);                    /* the game over: the usual shot */
+    CHECK_INT(stub_fire_button, FIRE_HARPOON);
+
+    net_join("ABCDE");                            /* online, as the guest: player 2's */
+    net_on_room(1, "ABCDE", 0, 1);
+    net_on_start(1, 3);
+    net_game_begin();
+    g_world.players[0].laser = 1;
+    g_world.players[1].laser = 0;
+    stub_fire_button = -1;
+    player_show_weapon(true);
+    CHECK_INT(stub_fire_button, -1);
+    g_world.players[1].laser = 1;
+    player_show_weapon(true);
+    CHECK_INT(stub_fire_button, FIRE_LASER);
+    player_show_weapon(false);
+    net_game_end();
+}

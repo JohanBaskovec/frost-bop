@@ -369,6 +369,35 @@ void net_waiting_too_long_means_the_connection_is_lost(void) {
     CHECK_INT(net_end_reason(), NET_END_LOST);
 }
 
+void net_the_other_player_away_gets_longer_to_come_back(void) {
+    playing(0);
+    for (int f = 0; f < DELAY; f++) CHECK(frame());
+    net_on_away(true);           /* they switched to another app */
+    int waits = 0;
+    while (!net_frame_begin() && waits < 1000000) waits++;
+    CHECK_INT(waits, 3 * 60 * 60);
+    CHECK_INT(net_end_reason(), NET_END_LOST);
+
+    playing(0);                  /* and back: the usual wait again */
+    for (int f = 0; f < DELAY; f++) CHECK(frame());
+    net_on_away(true);
+    net_on_away(false);
+    waits = 0;
+    while (!net_frame_begin() && waits < 1000000) waits++;
+    CHECK_INT(waits, 30 * 60);
+
+    playing(0);                  /* back after longer than the usual wait: it counts from their return */
+    for (int f = 0; f < DELAY; f++) CHECK(frame());
+    net_on_away(true);
+    for (int f = 0; f < 40 * 60; f++) CHECK(!net_frame_begin());
+    net_on_away(false);
+    CHECK(stub_net_waiting);     /* (still waiting, and still shown) */
+    waits = 1;
+    while (!net_frame_begin() && waits < 1000000) waits++;
+    CHECK_INT(net_end_reason(), NET_END_LOST);
+    CHECK(waits > 29 * 60 && waits <= 30 * 60);
+}
+
 void net_level_seeds_are_the_rooms_seed_and_a_count(void) {
     playing(0);
     CHECK(net_level_seed() == ((uint64_t)SEED << 32 | 0));

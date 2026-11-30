@@ -67,8 +67,8 @@ jobs:
           ~/emsdk/emsdk activate "$EMSDK_VERSION"
       - name: Build the web version and check the deploy (dry run)
         run: web/deploy.sh --dry-run
-      - name: Test online play (two browsers through a local room server)
-        run: node --test tests/web/*.test.mjs
+      - name: Test the web version (headless Chrome, a local room server)
+        run: node --test --test-concurrency=1 tests/web/*.test.mjs   # one file at a time: each game page renders in software
       - name: Deploy
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: web/deploy.sh

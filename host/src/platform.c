@@ -167,6 +167,10 @@ void plat_queue_key(int key, bool down) {
     if (key > 0 && key < 256) add(EV_KEY, (uint8_t)key, (uint16_t)(down ? 1 : 0), 0);
 }
 
+void plat_queue_char(int ch) {
+    if (ch > 0 && ch < 256) add(EV_CHAR, (uint8_t)ch, 0, 0);
+}
+
 int plat_take_input(InputEvent *out, int max) {
     for (int i = 0; i < MAX_PADS; i++) {
         PadState p = pad_read(i);

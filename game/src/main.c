@@ -65,6 +65,7 @@ bool game_frame(void) {
             }
             Step step = game_step();
             net_frame_end();
+            player_show_weapon(step == STEP_WAIT);
             if (step == STEP_WAIT) return true;
             net_game_end();
             g_session.quit = 0;

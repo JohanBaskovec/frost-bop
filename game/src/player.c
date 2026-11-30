@@ -51,6 +51,17 @@ void player_vs_balls(Player *p) {
     }
 }
 
+/* Once a frame: the shot this device's player has (player 1, or online this
+ * side's) goes to the page's fire button when it changes; out of a game, the
+ * usual one. */
+void player_show_weapon(bool playing) {
+    static int shown = FIRE_HARPOON;
+    const Player *pl = &g_world.players[net_playing() ? net_role() : 0];
+    int fire = playing && pl->laser ? FIRE_LASER : FIRE_HARPOON;
+    if (fire != shown) device_fire_button(fire);
+    shown = fire;
+}
+
 void player_spawn(Player *pl, int p, int kind, int num_players) {
     pl->state = PLAYER_STAND;
     pl->anim = 0;
@@ -142,6 +153,7 @@ void player_update(Player *pl, int p, uint8_t keys) {
         pl->hit = 0;
         if (!pl->shield) {
             sound_play(SND_PLAYER_HIT, false);
+            if (!net_playing() || p == net_role()) device_vibrate(HIT_VIBRATION_MS);   /* this device's player */
             pl->dying = 1;
             pl->fall_y = (float)pl->y;
             pl->fall_vy = -8.0f;

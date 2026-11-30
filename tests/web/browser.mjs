@@ -78,12 +78,14 @@ export class Browser {
         return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
     }
 
-    /* A page at `url`; { mobile: { width, height } } makes it a phone's touch screen of that size. */
-    async newPage(url, { mobile } = {}) {
+    /* A page at `url`; { mobile: { width, height } } makes it a phone's touch screen of that size;
+     * { script } is JavaScript run in it before the page's own. */
+    async newPage(url, { mobile, script } = {}) {
         const { targetId } = await this.send("Target.createTarget", { url: "about:blank" });
         const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
         const page = new Page(this, sessionId, targetId);
         await page.init(mobile);
+        if (script) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: script });
         await page.goto(url);
         return page;
     }
@@ -106,8 +108,10 @@ export class Page {
         this.session = sessionId;
         this.target = targetId;
         this.console = [];
+        this.loads = 0;   /* pages loaded in it (navigations of its main frame) */
         browser.listeners.push(msg => {
             if (msg.sessionId !== sessionId) return;
+            if (msg.method === "Page.frameNavigated" && !msg.params.frame.parentId) this.loads++;
             if (msg.method === "Runtime.consoleAPICalled")
                 this.console.push(msg.params.args.map(a => a.value ?? a.description ?? "").join(" "));
             if (msg.method === "Runtime.exceptionThrown")
@@ -143,8 +147,8 @@ export class Page {
     async waitFor(expression, ms = 10_000, what = expression) {
         const deadline = Date.now() + ms;
         for (;;) {
-            try {
-                if (await this.eval(expression)) return;
+            try {   /* (an evaluation as the page changes can go unanswered: given up after a while, and asked again) */
+                if (await Promise.race([this.eval(expression), sleep(5000).then(() => false)])) return;
             } catch {
                 /* not yet */
             }
@@ -180,6 +184,30 @@ export class Page {
     }
 
     async type(text) { for (const ch of text) await this.key(ch); }
+
+    /* Text as a phone's keyboard gives it, into the focused field (input events, no keys). */
+    insertText(text) { return this.send("Input.insertText", { text }); }
+
+    /* Loads the page again, and waits until the new one has loaded (not the old one). */
+    async reload() {
+        await this.eval("window.fbOldPage = true");
+        await this.send("Page.reload", {});
+        await this.waitFor("!window.fbOldPage && document.readyState === 'complete'", 20_000, "the page to load again");
+    }
+
+    /* No network (true) or back (false). */
+    async offline(on) {
+        await this.send("Network.enable", {});
+        await this.send("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    }
+
+    /* The page hidden (as when the phone goes to another app) or shown again, as its JavaScript sees it.
+     * (Headless Chrome's own visibility can't be relied on: only its newest tab counts as shown.) */
+    setHidden(on) {
+        return this.eval(`Object.defineProperty(document, "hidden", { configurable: true, get: () => ${on} });
+                          Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "${on ? "hidden" : "visible"}" });
+                          document.dispatchEvent(new Event("visibilitychange"));`);
+    }
 
     /* An element's box (page pixels): { left, top, right, bottom, width, height }, or null if it isn't shown. */
     rect(selector) {

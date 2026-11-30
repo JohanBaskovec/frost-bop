@@ -11,9 +11,14 @@
  *        both are here and pinged: play. S: random seed (0 .. 2^32 - 1); F:
  *        input delay in frames (MIN_DELAY..MAX_DELAY), from the two pings
  *   {"t":"left"}         the other player left (or lost the connection); the room closes
- *   {"t":"error","error":"introuvable"|"pleine"}
- *        no such room (any more) / it already has two players; the room closes
- *        the socket (code 4004 / 4009)
+ *   {"t":"away","away":true|false}
+ *        the other player's game went to the background / came back
+ *   {"t":"error","error":"introuvable"|"pleine"|"version"}
+ *        no such room (any more) / it already has two players / the host's
+ *        game is another version; the room closes the socket (code 4004 /
+ *        4009 / 4026)
+ * Messages to the room (text, JSON): pongs, and {"t":"away","away":B}, passed
+ * on to the other player.
  * Binary messages (up to MAX_BINARY bytes) are the game's: once the game has
  * started, each goes as it is to the other player, in order. The room doesn't
  * read them.
@@ -22,7 +27,7 @@
  * knows is in each socket's attachment, and its tag says who it is. */
 import { DurableObject } from "cloudflare:workers";
 
-import { CLOSE_FULL, CLOSE_LEFT, CLOSE_NOT_FOUND, MAX_BINARY, PINGS, inputDelay } from "./protocol.js";
+import { CLOSE_FULL, CLOSE_LEFT, CLOSE_NOT_FOUND, CLOSE_VERSION, MAX_BINARY, PINGS, inputDelay } from "./protocol.js";
 
 export class Room extends DurableObject {
     async fetch(request) {
@@ -36,19 +41,25 @@ export class Room extends DurableObject {
                 code: url.searchParams.get("code"),
                 level: Number(url.searchParams.get("level")),
                 difficulty: Number(url.searchParams.get("difficulty")),
+                version: url.searchParams.get("version") ?? "",
             };
             return this.accept("host", settings);
         }
 
         /* /join: refusals go over the socket, as a browser can't see why an upgrade failed */
-        if (!host || guest) {
-            const [client, server] = Object.values(new WebSocketPair());
-            server.accept();
-            server.send(JSON.stringify({ t: "error", error: host ? "pleine" : "introuvable" }));
-            server.close(host ? CLOSE_FULL : CLOSE_NOT_FOUND, host ? "room full" : "no such room");
-            return new Response(null, { status: 101, webSocket: client });
-        }
-        return this.accept("guest", host.deserializeAttachment().settings);
+        if (!host) return this.refuse("introuvable", CLOSE_NOT_FOUND, "no such room");
+        if (guest) return this.refuse("pleine", CLOSE_FULL, "room full");
+        const settings = host.deserializeAttachment().settings;
+        if ((url.searchParams.get("version") ?? "") !== settings.version) return this.refuse("version", CLOSE_VERSION, "another version");
+        return this.accept("guest", settings);
+    }
+
+    refuse(error, code, reason) {
+        const [client, server] = Object.values(new WebSocketPair());
+        server.accept();
+        server.send(JSON.stringify({ t: "error", error }));
+        server.close(code, reason);
+        return new Response(null, { status: 101, webSocket: client });
     }
 
     accept(role, settings) {
@@ -81,6 +92,10 @@ export class Room extends DurableObject {
         try {
             msg = JSON.parse(message);
         } catch {
+            return;
+        }
+        if (msg?.t === "away") {
+            this.other(ws)?.send(JSON.stringify({ t: "away", away: msg.away === true }));
             return;
         }
         const a = ws.deserializeAttachment();

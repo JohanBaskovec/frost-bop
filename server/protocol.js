@@ -8,7 +8,10 @@ export const MIN_DELAY = 2, MAX_DELAY = 12;
 export const MAX_BINARY = 1024;
 const FRAME_MS = 1000 / 60;
 
-export const CLOSE_LEFT = 4000, CLOSE_NOT_FOUND = 4004, CLOSE_FULL = 4009;
+export const CLOSE_LEFT = 4000, CLOSE_NOT_FOUND = 4004, CLOSE_FULL = 4009, CLOSE_VERSION = 4026;
+
+/* A game version (v= in the room URLs): what the page was built from. */
+export const VERSION_RE = /^[0-9A-Za-z._-]{1,40}$/;
 
 /* Frames of input delay for these two round-trip times: a player's input
  * goes to the room and on to the other one (half of each), plus a frame of

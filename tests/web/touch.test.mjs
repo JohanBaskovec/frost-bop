@@ -1,7 +1,9 @@
 /* The web version's on-screen buttons (web/shell.html) on emulated phones:
  * where they are (never over the picture), and that touching them presses
  * the game's keys (fb_key_held: what the game sees). Also the menu by
- * touch, and the cross quitting back to the start screen.
+ * touch, the cross (two taps) quitting back to the start screen, the
+ * buttons' settings, the rotation hint, typing with the phone's keyboard
+ * and sharing a room's link.
  *   node --test tests/web/touch.test.mjs   (see online.test.mjs for what it needs) */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -139,8 +141,154 @@ test("the cross quits from the menu, back to the start screen", { timeout: 90_00
     await sleep(1500);
     const quit = centre(await page.rect("#t-quit"));
     await page.tap(quit.x, quit.y);
+    await sleep(500);
+    assert.ok(await page.eval("document.body.classList.contains('playing')"), "one tap only asks");
+    await page.tap(quit.x, quit.y);
     await sleep(1000);
     await page.waitFor("document.readyState === 'complete' && !document.body.classList.contains('playing') && !!document.getElementById('play')",
                        20_000, "the start screen again");
+    await page.close();
+});
+
+/* Keys the page gives the game from now on: [key, down]. */
+const recordKeys = page => page.eval(`window.keys = []; const k = Module._fb_key;
+                                      Module._fb_key = (key, down) => (window.keys.push([key, down]), k(key, down));`);
+
+for (const [name, size] of [["landscape", PHONE_LANDSCAPE], ["portrait", PHONE_PORTRAIT]]) {
+    test(`${name}: one tap on the cross shows a hint, off the picture`, { timeout: 60_000 }, async () => {
+        const page = await openGame(size);
+        const quit = centre(await page.rect("#t-quit"));
+        await page.tap(quit.x, quit.y);
+        const hint = await page.rect("#t-quit-hint");
+        assert.ok(hint, "it says to tap again");
+        assert.ok(inside(hint, size.width, size.height), "on screen");
+        for (const id of ["#canvas", "#t-quit", "#t-gear"]) assert.ok(!overlap(hint, await page.rect(id)), `not over ${id}`);
+        await page.close();
+    });
+}
+
+test("one tap on the cross only asks; it forgets after a while", { timeout: 60_000 }, async () => {
+    const page = await openGame(PHONE_LANDSCAPE);
+    await recordKeys(page);
+    const quit = centre(await page.rect("#t-quit"));
+    await page.tap(quit.x, quit.y);
+    assert.ok(await page.eval("document.getElementById('t-quit').classList.contains('armed')"));
+    assert.ok(await page.rect("#t-quit-hint"), "it says to tap again");
+    await sleep(2800);
+    assert.equal(await page.eval("document.getElementById('t-quit').classList.contains('armed')"), false);
+    assert.equal(await page.rect("#t-quit-hint"), null);
+    await page.tap(quit.x, quit.y);   /* a new first tap */
+    await sleep(300);
+    assert.deepEqual(await page.eval("window.keys"), []);
+    await page.close();
+});
+
+test("the buttons' settings: left-handed, size and opacity, kept for next time", { timeout: 90_000 }, async () => {
+    const page = await openGame(PHONE_LANDSCAPE);
+    await page.eval("localStorage.removeItem('frostbop.touch')");
+    const gear = await page.rect("#t-gear");
+    assert.ok(gear && gear.top < 60 && centre(gear).x < PHONE_LANDSCAPE.width / 3, "the gear is top left");
+    const before = await page.rect("#t-pad");
+    await page.tap(centre(gear).x, centre(gear).y);
+    assert.ok(await page.rect("#t-settings"), "the settings are open");
+    const lefty = centre(await page.rect("#s-lefty"));
+    await page.tap(lefty.x, lefty.y);
+    await page.eval(`for (const [id, v] of [["s-scale", 120], ["s-alpha", 50]]) {
+                       const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event("input")); }`);
+    const ok = centre(await page.rect("#s-close"));
+    await page.tap(ok.x, ok.y);
+    assert.equal(await page.rect("#t-settings"), null, "closed");
+
+    const check = async () => {
+        const pad = await page.rect("#t-pad"), fire = await page.rect("#t-fire"), canvas = await page.rect("#canvas");
+        assert.ok(centre(pad).x > PHONE_LANDSCAPE.width / 2 && centre(fire).x < PHONE_LANDSCAPE.width / 2, "pad on the right, fire on the left");
+        assert.ok(pad.width > before.width * 1.1, `bigger (${pad.width}, ${before.width})`);
+        for (const r of [pad, fire]) {
+            assert.ok(!overlap(r, canvas), "still off the picture");
+            assert.ok(inside(r, PHONE_LANDSCAPE.width, PHONE_LANDSCAPE.height), "still on screen");
+        }
+        assert.equal(await page.eval("getComputedStyle(document.getElementById('t-pad')).opacity"), "0.5");
+    };
+    await check();
+    const loads = page.loads;
+    await page.reload();
+    await page.waitFor("!document.getElementById('play').disabled", 30_000, "the Play button");
+    await page.eval("document.getElementById('play').click()");
+    await page.waitFor("document.body.classList.contains('playing')", 30_000, "the game to start");
+    assert.equal(page.loads, loads + 1, "reloaded once (the game quitting as the page goes doesn't reload it again)");
+    await check();
+    await page.eval("localStorage.removeItem('frostbop.touch')");
+    await page.close();
+});
+
+test("held upright, a hint says to turn the phone; a tap puts it away", { timeout: 60_000 }, async () => {
+    const page = await openGame(PHONE_PORTRAIT);
+    const hint = await page.rect("#t-rotate");
+    assert.ok(hint, "the hint is shown");
+    for (const id of ["#t-full", "#t-gear", "#t-quit", "#canvas"]) assert.ok(!overlap(hint, await page.rect(id)), `not over ${id}`);
+    await page.tap(centre(hint).x, centre(hint).y);
+    assert.equal(await page.rect("#t-rotate"), null);
+    await page.close();
+    const wide = await openGame(PHONE_LANDSCAPE);
+    assert.equal(await wide.rect("#t-rotate"), null, "not when sideways");
+    await wide.close();
+});
+
+/* Menu item n by touch. */
+const item = (page, n) => page.tapGame(320, 296 + 24 * n);
+async function toOnline(page) {
+    await item(page, 1);   /* DEUX JOUEURS */
+    await item(page, 1);   /* EN LIGNE */
+    await item(page, 0);   /* the online screen */
+}
+
+test("the room's code typed with the phone's keyboard; the link goes to the share sheet", { timeout: 90_000 }, async () => {
+    const host = await openGame(PHONE_LANDSCAPE);
+    await toOnline(host);
+    assert.equal(await host.rect("#t-text"), null, "no text field on a screen without typing");
+    await item(host, 3);   /* CREER UNE SALLE */
+    await host.waitFor("Module.fbNet.room && Module.fbNet.room.code", 10_000, "a room");
+    const code = await host.eval("Module.fbNet.room.code");
+    await host.eval(`window.shared = []; navigator.share = data => (window.shared.push(data), Promise.resolve());`);
+    await item(host, 5);   /* PARTAGER LE LIEN */
+    await host.waitFor("window.shared.length", 5000, "the share sheet");
+    const shared = await host.eval("window.shared[0]");
+    assert.equal(shared.url, `${base}/?salle=${code}`);
+    assert.match(shared.text, new RegExp(code));
+
+    const guest = await openGame(PHONE_LANDSCAPE);
+    await toOnline(guest);
+    await item(guest, 4);   /* REJOINDRE UNE SALLE */
+    await guest.waitFor("document.getElementById('t-text').getClientRects().length > 0", 5000, "the text field");
+    const field = await guest.rect("#t-text");
+    for (const id of ["#t-full", "#t-gear", "#t-quit"]) assert.ok(!overlap(field, await guest.rect(id)), `not over ${id}`);
+    await guest.eval("document.getElementById('t-text').focus()");
+    await guest.insertText(code.slice(0, 3).toLowerCase() + "x");   /* a wrong letter... */
+    await guest.eval(`const t = document.getElementById("t-text"); t.value = t.value.slice(0, -1); t.dispatchEvent(new Event("input"));`);   /* ...rubbed out */
+    await guest.insertText(code.slice(3).toLowerCase());
+    await sleep(500);
+    await guest.key("Enter");
+    await guest.waitFor("Module.fbNet.room && Module.fbNet.room.role === 'guest'", 10_000, "joining the room");
+    assert.equal(await guest.eval("Module.fbNet.room.code"), code);
+    await guest.waitFor("!document.getElementById('t-text').getClientRects().length", 5000, "the text field to go");
+    await guest.close();
+    await host.close();
+});
+test("the fire button shows the shot: the harpoon, or the laser while the player has it", { timeout: 60_000 }, async () => {
+    const page = await openGame(PHONE_LANDSCAPE);
+    const img = "document.querySelector('#t-fire img')";
+    await page.waitFor(`!${img}.hidden && ${img}.complete && ${img}.naturalWidth > 0`, 5000, "the button's picture");
+    assert.deepEqual(await page.eval(`[${img}.naturalWidth, ${img}.naturalHeight]`), [24, 46], "the harpoon on its ice rope");
+    assert.equal(await page.rect("#t-fire svg"), null, "instead of the arrow");
+    /* not see-through where the sprite is, see-through where the sheet is magenta */
+    const alpha = await page.eval(`(() => { const c = document.createElement("canvas"); c.width = 24; c.height = 46;
+        const g = c.getContext("2d"); g.drawImage(${img}, 0, 0);
+        return [g.getImageData(12, 30, 1, 1).data[3], g.getImageData(0, 45, 1, 1).data[3]]; })()`);
+    assert.deepEqual(alpha, [255, 0]);
+    await page.eval("Module.fbFireButton(1)");   /* (what the game says when the laser bonus is picked up: game.h's FIRE_LASER) */
+    await page.waitFor(`${img}.naturalWidth === 48`, 2000, "the laser picture");
+    assert.ok(await page.eval("document.getElementById('t-fire').classList.contains('laser')"));
+    await page.eval("Module.fbFireButton(0)");
+    await page.waitFor(`${img}.naturalWidth === 24`, 2000, "the harpoon again");
     await page.close();
 });

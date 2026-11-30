@@ -82,6 +82,16 @@ void net_platform_close(void);   /* no more net_on_*() calls after this */
 bool net_platform_take_link(char *code, int size);
 void net_platform_copy_link(const char *code);   /* to the clipboard: the link that joins this room */
 void net_platform_waiting(bool waiting);         /* show or hide "waiting for the other player" */
+bool net_platform_link_shares(void);             /* net_platform_copy_link opens the phone's share menu */
+
+/* ------------------------------------------------------------- the device */
+void device_vibrate(int ms);              /* a phone's vibration; nothing elsewhere */
+/* The menu is taking typed text (a password, a room code): on a touch
+ * screen, the page offers a text field for the phone's keyboard. */
+void device_text_entry(bool on);
+/* The shot this device's player fires now (FIRE_*): the page's fire button shows it. */
+enum { FIRE_HARPOON = 0, FIRE_LASER = 1 };
+void device_fire_button(int fire);
 
 /* ------------------------------------------------------------------ system */
 int32_t clock_ms(void);   /* CRT clock(): virtual milliseconds since startup (frames x 1000 / 60) */

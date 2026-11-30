@@ -98,6 +98,19 @@ static bool find_game_dir(const char *arg, char *out, size_t size) {
 EMSCRIPTEN_KEEPALIVE void fb_key(int key, int down) { plat_queue_key(key, down != 0); }
 /* Whether the game sees `key` held now (for the web tests). */
 EMSCRIPTEN_KEEPALIVE int fb_key_held(int key) { return key_down(key); }
+/* A character typed in the page's text field (device_text_entry). */
+EMSCRIPTEN_KEEPALIVE void fb_char(int ch) { plat_queue_char(ch); }
+
+EM_JS(void, js_vibrate, (int ms), { if (navigator.vibrate) navigator.vibrate(ms); });
+EM_JS(void, js_text_entry, (int on), { if (Module.fbTextEntry) Module.fbTextEntry(!!on); });
+EM_JS(void, js_fire_button, (int fire), { if (Module.fbFireButton) Module.fbFireButton(fire); });
+void device_vibrate(int ms) { js_vibrate(ms); }
+void device_text_entry(bool on) { js_text_entry(on); }
+void device_fire_button(int fire) { js_fire_button(fire); }
+#else
+void device_vibrate(int ms) { (void)ms; }
+void device_text_entry(bool on) { (void)on; }
+void device_fire_button(int fire) { (void)fire; }
 #endif
 
 SDL_AppResult SDL_AppInit(void **state, int argc, char **argv) {

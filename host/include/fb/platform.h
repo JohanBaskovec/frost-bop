@@ -20,6 +20,7 @@ bool plat_event(const union SDL_Event *e);
 /* A key (KEY_*) pressed or let go other than on the keyboard (the web
  * version's on-screen buttons): pending input like the rest. */
 void plat_queue_key(int key, bool down);
+void plat_queue_char(int ch);   /* a typed character (Latin-1), likewise (the page's text field) */
 /* Take the pending input (plus gamepad changes) collected since the last call. */
 int plat_take_input(InputEvent *out, int max);
 

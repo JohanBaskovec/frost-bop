@@ -152,6 +152,7 @@ static const char *net_message(int why) {
     case NET_END_LEFT: return "L'AUTRE JOUEUR EST PARTI";
     case NET_END_DESYNC: return "PARTIES DESYNCHRONISEES";
     case NET_END_PROTOCOL: return "ERREUR DE CONNEXION";
+    case NET_END_VERSION: return "VERSIONS DIFFERENTES : RECHARGEZ";
     default: return "CONNEXION PERDUE";
     }
 }
@@ -177,7 +178,8 @@ static void online_draw(void) {
             if ((unsigned)net_difficulty() <= 3) info(difficulty_names[net_difficulty()], 2);
             if (net_role() == 0) {
                 info(net_state() == NET_WAITING ? "EN ATTENTE D'UN JOUEUR" : "C'EST PARTI !", 3);
-                item(menu.copied ? "LIEN COPIE !" : "COPIER LE LIEN", 5);
+                if (net_platform_link_shares()) item("PARTAGER LE LIEN", 5);   /* (the phone's share menu) */
+                else item(menu.copied ? "LIEN COPIE !" : "COPIER LE LIEN", 5);
             } else {
                 info(net_state() == NET_WAITING ? "CONNEXION..." : "C'EST PARTI !", 3);
             }
@@ -228,7 +230,7 @@ static void online_click(void) {
     case SCREEN_ROOM:
         if (selection == 5 && net_role() == 0 && net_state() >= NET_WAITING && net_state() != NET_ENDED) {
             net_platform_copy_link(net_code());
-            menu.copied = COPIED_FRAMES;
+            if (!net_platform_link_shares()) menu.copied = COPIED_FRAMES;
         }
         if (selection == 6) {
             net_leave();
@@ -300,8 +302,16 @@ static bool online_input(void) {
     return menu.screen == screen || !(pressed | (in & INPUT_ESCAPE));
 }
 
+/* Tell the platform when the menu starts or stops taking typed text. */
+static void text_entry(bool on) {
+    static bool shown;
+    if (on != shown) device_text_entry(on);
+    shown = on;
+}
+
 static void menu_draw(void) {
     pump_messages();
+    text_entry(menu.typing || menu.screen == SCREEN_JOIN);
     int cx = g_ui.mouse_x / 16, cy = g_ui.mouse_y / 16;
     for (int dx = 0; dx < 3; dx++)
         for (int dy = 0; dy < 3; dy++) dirty_mark(cx + dx, cy + dy, 3);
@@ -482,6 +492,7 @@ Step menu_step(void) {
                 menu.phase = DRAW;
                 break;
             }
+            text_entry(false);
             music_stop();
             g_big_font->surface = surface_release(g_big_font->surface);
             menu_bg = surface_release(menu_bg);
