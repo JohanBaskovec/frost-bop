@@ -84,6 +84,16 @@ It needs `frostbop-data.js` next to it: the game data and the music
 editing a file in `data/`, `cmake --build --preset web` (it only remakes
 the data script) and a page reload show the change.
 
+### On Cloudflare
+
+`web/deploy.sh` builds the web version, puts it in `build-web/site/`
+(`index.html` and `frostbop-data.js`) and deploys it with `wrangler deploy`
+as the `frost-bop` Worker in Workers & Pages (`wrangler.jsonc`: static
+files, no code). It needs Node.js and a one-time `npx wrangler login`;
+`EMSDK` defaults to `~/emsdk`. `web/deploy.sh --dry-run` checks everything
+without uploading. To use your own domain, add it in the Worker's settings
+or as a `routes` entry in `wrangler.jsonc`.
+
 ## Layout
 
 | Path | What |
@@ -92,5 +102,5 @@ the data script) and a page reload show the change.
 | `host/` | frame scheduler, virtual clock, SDL window and input, audio mixer, files; `third_party/stb_vorbis.c` (Ogg) |
 | `data/` | the game data: `*.png` pictures, `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `sound_n.ogg` |
 | `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
-| `web/` | the browser page (`shell.html`) and `web_data.py`, which packs `data/` for it |
+| `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, and `deploy.sh` (Cloudflare) |
 | `tests/` | the unit tests (`test_*.c`, list in `tests.h`) |
