@@ -1,13 +1,21 @@
-// The web version on Cloudflare (Workers & Pages): a Worker with no code that
-// serves the static site web/deploy.sh builds into build-web/site/
-// (index.html with the game in it, frostbop-data.js with data/).
+// Frost Bop on Cloudflare (Workers & Pages): the game's static files, which
+// web/deploy.sh builds into build-web/site/ (index.html with the game in it,
+// frostbop-data.js with data/), and the online rooms under /api/
+// (server/worker.js, one Durable Object per room: server/room.js).
 // Deploy with web/deploy.sh, which builds first.
 {
   "name": "frost-bop",
+  "main": "server/worker.js",
   "compatibility_date": "2026-11-30",
   "assets": {
-    "directory": "./build-web/site"
-  }
+    "directory": "./build-web/site",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
   // To serve it on your own domain (a zone in this Cloudflare account), add:
   // ,"routes": [{ "pattern": "frostbop.example.com", "custom_domain": true }]
   // It also gets a frost-bop.<your subdomain>.workers.dev address; "workers_dev": false turns that off.

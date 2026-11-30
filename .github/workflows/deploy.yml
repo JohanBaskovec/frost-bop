@@ -1,6 +1,7 @@
-# On every push to main: run the tests, then build the web version and
-# deploy it to Cloudflare (web/deploy.sh, wrangler.jsonc). On pull requests:
-# the tests, and the web build with a dry run (nothing is uploaded).
+# On every push to main: run the tests (the game's and the room server's),
+# then build the web version and deploy it to Cloudflare (web/deploy.sh,
+# wrangler.jsonc). On pull requests: the tests, and the web build with a dry
+# run (nothing is uploaded).
 #
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   a token from the "Edit Cloudflare Workers" template
@@ -34,8 +35,18 @@ jobs:
       - name: Test (unit tests and replays)
         run: ctest --preset ci
 
+  server:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Test the room server (against a local wrangler dev)
+        run: node --test server/test/*.test.mjs
+
   deploy:
-    needs: test
+    needs: [test, server]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

@@ -68,6 +68,14 @@ records one by playing.
 
 `-DFB_TESTS=OFF` leaves the tests out.
 
+The room server for online play (`server/`) has its own tests, which run
+it locally with `wrangler dev` (needs Node.js 22+; Wrangler is downloaded
+the first time):
+
+```sh
+node --test server/test/*.test.mjs
+```
+
 ### In the browser
 
 Needs Emscripten 4 (SDL3 comes with it).
@@ -88,10 +96,10 @@ the data script) and a page reload show the change.
 
 `web/deploy.sh` builds the web version, puts it in `build-web/site/`
 (`index.html` and `frostbop-data.js`) and deploys it with `wrangler deploy`
-as the `frost-bop` Worker in Workers & Pages (`wrangler.jsonc`: static
-files, no code). It needs Node.js and a one-time `npx wrangler login`;
-`EMSDK` defaults to `~/emsdk`. `web/deploy.sh --dry-run` checks everything
-without uploading. To use your own domain, add it in the Worker's settings
+as the `frost-bop` Worker in Workers & Pages (`wrangler.jsonc`: the static
+files, plus the online rooms under `/api/`). It needs Node.js and a
+one-time `npx wrangler login`; `EMSDK` defaults to `~/emsdk`.
+`web/deploy.sh --dry-run` checks everything without uploading. To use your own domain, add it in the Worker's settings
 or as a `routes` entry in `wrangler.jsonc`.
 
 GitHub Actions (`.github/workflows/deploy.yml`) runs the tests on every
@@ -108,4 +116,5 @@ secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 | `data/` | the game data: `*.png` pictures, `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `sound_n.ogg` |
 | `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
 | `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, and `deploy.sh` (Cloudflare) |
+| `server/` | the Cloudflare Worker for online play: `worker.js` (routes), `room.js` (a room, one Durable Object each, and its messages), `protocol.js`, `test/` |
 | `tests/` | the unit tests (`test_*.c`, list in `tests.h`) |
