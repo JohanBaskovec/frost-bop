@@ -1,0 +1,63 @@
+# On every push to main: run the tests, then build the web version and
+# deploy it to Cloudflare (web/deploy.sh, wrangler.jsonc). On pull requests:
+# the tests, and the web build with a dry run (nothing is uploaded).
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN   a token from the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID  the account ID (Workers & Pages overview, or `npx wrangler whoami`)
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}   # never stop a deploy halfway
+
+env:
+  EMSDK_VERSION: 7.0.1
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build (warnings are errors; SDL3 is downloaded and built)
+        run: cmake --preset ci && cmake --build --preset ci
+      - name: Test (unit tests and replays)
+        run: ctest --preset ci
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Cache Emscripten
+        uses: actions/cache@v6
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-${{ runner.os }}
+      - name: Install Emscripten
+        run: |
+          [ -f ~/emsdk/emsdk ] || git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
+          ~/emsdk/emsdk install "$EMSDK_VERSION"
+          ~/emsdk/emsdk activate "$EMSDK_VERSION"
+      - name: Build and deploy
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: web/deploy.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Build and check (dry run)
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        run: web/deploy.sh --dry-run

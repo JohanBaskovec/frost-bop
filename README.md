@@ -94,6 +94,11 @@ files, no code). It needs Node.js and a one-time `npx wrangler login`;
 without uploading. To use your own domain, add it in the Worker's settings
 or as a `routes` entry in `wrangler.jsonc`.
 
+GitHub Actions (`.github/workflows/deploy.yml`) runs the tests on every
+push and pull request, and after a push to `main` deploys with
+`web/deploy.sh` (pull requests get a dry run). It needs the repository
+secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
 ## Layout
 
 | Path | What |
