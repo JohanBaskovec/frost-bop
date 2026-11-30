@@ -1,0 +1,35 @@
+{
+  "about": "The tiles the levels are built from: tile n is the 16x16 square n of the image (640 wide, 40 tiles a row, left to right, top to bottom); tile 0 is empty. attributes[n] is tile n's: 1 solid, 2 ladder, 4 spring (one line per row of the image). animations: where a level's map has 'tile', it cycles through 'tiles', one every period + 1 frames.",
+  "image": "tiles.png",
+  "attributes": [
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0,
+    0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4, 0, 0, 0, 0, 4, 4,
+    0, 0, 0, 0, 2, 2, 1, 2, 2, 1, 2, 2, 0, 1, 1, 2, 2, 1, 1, 1, 1, 0, 0, 2, 2, 1, 1, 1, 1, 0, 0, 0
+  ],
+  "animations": [
+    {"tile": 12, "period": 3, "tiles": [12, 14, 16]},
+    {"tile": 13, "period": 3, "tiles": [13, 15, 17]},
+    {"tile": 24, "period": 3, "tiles": [24, 26, 28]},
+    {"tile": 25, "period": 3, "tiles": [25, 27, 29]},
+    {"tile": 36, "period": 3, "tiles": [36, 38, 40]},
+    {"tile": 37, "period": 3, "tiles": [37, 39, 41]},
+    {"tile": 48, "period": 3, "tiles": [48, 50, 52]},
+    {"tile": 49, "period": 3, "tiles": [49, 51, 53]},
+    {"tile": 60, "period": 3, "tiles": [60, 62, 64]},
+    {"tile": 61, "period": 3, "tiles": [61, 63, 65]},
+    {"tile": 66, "period": 3, "tiles": [66, 68, 70]},
+    {"tile": 67, "period": 3, "tiles": [67, 69, 71]},
+    {"tile": 72, "period": 3, "tiles": [72, 74, 76]},
+    {"tile": 73, "period": 3, "tiles": [73, 75, 77]},
+    {"tile": 78, "period": 3, "tiles": [78, 80, 82]},
+    {"tile": 79, "period": 3, "tiles": [79, 81, 83]},
+    {"tile": 18, "period": 3, "tiles": [18, 20, 22]},
+    {"tile": 19, "period": 3, "tiles": [19, 21, 23]},
+    {"tile": 30, "period": 3, "tiles": [30, 32, 34]},
+    {"tile": 31, "period": 3, "tiles": [31, 33, 35]},
+    {"tile": 42, "period": 3, "tiles": [42, 44, 46]},
+    {"tile": 43, "period": 3, "tiles": [43, 45, 47]},
+    {"tile": 54, "period": 3, "tiles": [54, 56, 58]},
+    {"tile": 55, "period": 3, "tiles": [55, 57, 59]}
+  ]
+}

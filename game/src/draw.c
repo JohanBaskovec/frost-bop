@@ -1,0 +1,227 @@
+/* Drawing the game's frame (game.c says when): the background where the
+ * dirty map says, then everything in play, then the HUD. */
+#include <stdio.h>
+
+#include "game.h"
+
+/* Frames in the sprite sheets (sprites.json). */
+enum {
+    /* g_bobbles */
+    FRAME_ROPE = 0,
+    FRAME_LASER = 1,
+    FRAME_HARPOON_HEAD = 2,   /* 4 frames */
+    FRAME_POPUP = 76,         /* + ScorePopup.type */
+    FRAME_UFO = 81,           /* 2 frames (the lights blink), then the hatch opening... */
+    FRAME_UFO_HATCH = 83,
+    UFO_FRAMES = 13,          /* ...13 frames per UFO colour */
+    /* g_players_sheet (and g_hat_sheet over it, for player 2); facing: 0 left, 1 right */
+    FRAME_STAND = 1,
+    FRAME_WALK = 8,           /* 6 frames facing left; facing right, the 6 before */
+    FRAME_STOP = 15,          /* - facing */
+    FRAME_LAND = 19,          /* 3 frames; facing right, the 3 before */
+    FRAME_TURN = 21,          /* 3 frames backwards; turning right, the 3 before */
+    FRAME_SHOOT = 22,         /* 5 frames */
+    FRAME_SHOOT_LASER = 27,   /* 2 frames */
+    FRAME_FALL = 40,          /* - facing */
+    FRAME_CLIMB = 41,         /* 4 frames */
+    FRAME_DYING = 45,
+    FRAME_SPARKLE = 46,       /* 4 frames */
+    /* g_hat_sheet */
+    FRAME_HUD_HEAD = 46,      /* + player */
+    /* g_freeze_sheet: per ball size 16 frames, from the biggest: 3 of ice
+     * growing per colour, then 4 the same for all */
+    FREEZE_FRAMES_PER_SIZE = 16,
+};
+
+/* The HUD (top of the screen): per player a head with the lives beside it,
+ * and the score; the level or high score in the middle. */
+enum {
+    HUD_HEAD_X = 48, HUD_HEAD_Y = 24,
+    HUD_SCORE_X = 80, HUD_TEXT_Y = 40,
+    HUD_P2_DX = 480,          /* player 2's is this far right of player 1's */
+    HUD_TITLE_Y = 8,
+    HUD_PASSWORD_Y = 192,
+};
+
+void draw_background(Surface *picture) {
+    for (int row = 0, y = 0; row < DIRTY_H; row++, y += 16)
+        for (int col = 0, x = 0; col < DIRTY_W; col++, x += 16)
+            if (g_world.dirty[row * DIRTY_W + col] != 0) gfx_blit(picture, x, y, 16, 16, x, y, false);
+    for (int row = 0, y = 0; row < DIRTY_H; row++, y += 16)
+        for (int col = 0, x = 0; col < DIRTY_W; col++, x += 16) {
+            int16_t *cell = &g_world.dirty[row * DIRTY_W + col];
+            if (*cell == 0) continue;
+            (*cell)--;
+            tile_draw_mapped(g_map.front, g_map.tile_table, g_map.width, col, row, 0, SCREEN_W, g_map.tiles, x, y, true);
+        }
+}
+
+void draw_bonuses(void) {
+    for (int i = 0; i < MAX_BONUSES; i++) {
+        Bonus *o = &g_world.bonuses[i];
+        if (o->type == -1) continue;
+        if (o->timer <= BONUS_BLINK_FRAMES && (g_world.frame_count & 1)) continue;   /* blink before going */
+        sprite_draw(g_bobbles, BONUS_FRAME(o->type, (g_world.frame_count / 4) % 7), o->x, o->y, 0, SCREEN_W, true);
+    }
+}
+
+void draw_shots(void) {
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        Shot *s = &g_world.shots[i];
+        if (s->kind == -1) continue;
+        if (s->mode == SHOT_LASER) {
+            sprite_draw(g_bobbles, FRAME_LASER, s->left, s->y_top, 0, SCREEN_W, true);
+            continue;
+        }
+        if (s->mode != SHOT_RISING && s->mode != SHOT_STUCK) continue;
+        if (s->mode == SHOT_RISING)   /* the harpoon head */
+            sprite_draw(g_bobbles, FRAME_HARPOON_HEAD + (g_world.frame_count / 3) % 4, s->left, s->y_top, 0, SCREEN_W, true);
+        for (int y = s->y_top; s->y_bottom > y; y += 32)   /* the rope */
+            sprite_draw_clipped(g_bobbles, FRAME_ROPE, s->x, y, 0, SCREEN_W, 0, s->y_bottom, true);
+    }
+}
+
+void draw_ufo(void) {
+    const Ufo *u = &g_world.ufo;
+    if (u->type != -1) {
+        int colour = u->type * UFO_FRAMES;
+        int blink = (g_world.frame_count & 0xf) < 8 ? 0 : 1;
+        sprite_draw(g_bobbles, colour + FRAME_UFO + blink, u->x, u->y, 0, SCREEN_W, true);
+        if (u->state == UFO_DROPPING)   /* the hatch opening */
+            sprite_draw(g_bobbles, u->counter / 4 + colour + FRAME_UFO_HATCH, u->x, u->y, 0, SCREEN_W, true);
+    }
+}
+
+/* Returns the number of balls. Frozen ones also step their ice. */
+int draw_balls(void) {
+    int count = 0;
+    for (int i = 0; i < MAX_BALLS; i++) {
+        Ball *b = &g_world.balls[i];
+        if (b->type == -1) continue;
+        count++;
+        int x = ftol(b->x), y = ftol(b->y);
+        if (!b->frozen) {
+            sprite_draw(g_bobbles, BALL_FRAME(b->kind, b->type), x, y, 0, SCREEN_W, true);
+            continue;
+        }
+        /* frozen: the ice grows over 7 frames, and melts when it's nearly over */
+        int32_t anim = b->freeze_anim;
+        int frame = (4 - b->type) * FREEZE_FRAMES_PER_SIZE + (anim < 3 ? b->kind * 3 : 9) + anim;
+        if ((g_world.frame_count & 3) == 0) {
+            if (b->frozen > 24) {
+                if (anim < 6) b->freeze_anim = anim + 1;
+            } else if (anim > 0) {
+                b->freeze_anim = anim - 1;
+            }
+        }
+        sprite_draw(g_freeze_sheet, frame, x, y, 0, SCREEN_W, true);
+    }
+    return count;
+}
+
+void draw_pops(void) {
+    for (int i = 0; i < MAX_POPS; i++) {
+        Pop *pop = &g_world.pops[i];
+        if (pop->type == -1) continue;
+        sprite_draw(g_explode, POP_FRAME(pop), pop->x, pop->y, 0, SCREEN_W, true);
+        if (++pop->frame >= POP_BURST_FRAMES + POP_RING_FRAMES) pop_remove(i);
+    }
+}
+
+/* Sprite frame for the player's state (in g_players_sheet). The short states
+ * (stopping, landing, turning, shooting) end here, after their frames. */
+static int player_frame(Player *pl) {
+    int facing = (pl->dir + 1) >> 1;   /* 0 left, 1 right */
+    int frame = 0;
+    switch (pl->state) {
+    case PLAYER_STAND: return FRAME_STAND;
+    case PLAYER_WALK: return FRAME_WALK + (g_world.frame_count / 6) % 6 - ((pl->dir + 1) & ~1) * 3;
+    case PLAYER_FALL: return FRAME_FALL - facing;
+    case PLAYER_CLIMB: return FRAME_CLIMB + (g_world.frame_count / 8) % 4;
+    case PLAYER_DYING: return FRAME_DYING;
+    case PLAYER_STOP:
+        frame = FRAME_STOP - facing;
+        if (++pl->anim > 8) {
+            pl->state = PLAYER_LAND;
+            pl->anim = 0;
+        }
+        return frame;
+    case PLAYER_LAND:
+        frame = FRAME_LAND + pl->anim / 3 - facing * 3;
+        if (++pl->anim > 8) {
+            pl->state = PLAYER_STAND;
+            pl->anim = 0;
+        }
+        return frame;
+    case PLAYER_TURN:
+        frame = FRAME_TURN - facing * 3 - pl->anim / 3;
+        if (++pl->anim > 8) {
+            pl->state = PLAYER_WALK;
+            pl->anim = 0;
+        }
+        return frame;
+    case PLAYER_SHOOT:
+        frame = FRAME_SHOOT + pl->anim / 4;
+        if (++pl->anim > 19) {
+            pl->state = PLAYER_STAND;
+            pl->anim = 0;
+        }
+        return frame;
+    case PLAYER_SHOOT_LASER:
+        frame = FRAME_SHOOT_LASER + pl->anim / 4;
+        if (++pl->anim > 7) {
+            pl->state = PLAYER_STAND;
+            pl->anim = 0;
+        }
+        return frame;
+    }
+    return frame;   /* not reached: the state always has one of the values above */
+}
+
+void draw_player(Player *pl, int p) {
+    int frame = player_frame(pl);
+    sprite_draw(g_players_sheet, frame, pl->x, pl->y, 0, SCREEN_W, true);
+    if (p != 0) sprite_draw(g_hat_sheet, frame, pl->x, pl->y, 0, SCREEN_W, true);   /* player 2 wears a hat */
+}
+
+void draw_sparkles_and_popups(void) {
+    for (int i = 0; i < MAX_SPARKLES; i++) {
+        Sparkle *s = &g_world.sparkles[i];
+        if (s->active == -1) continue;
+        sprite_draw(g_players_sheet, FRAME_SPARKLE + (s->frame / 3) % 4, s->x, s->y, 0, SCREEN_W, true);
+        if (++s->frame > 11) sparkle_remove(i);
+    }
+    for (int i = 0; i < MAX_POPUPS; i++) {
+        ScorePopup *pp = &g_world.popups[i];
+        if (pp->type == -1) continue;
+        sprite_draw(g_bobbles, FRAME_POPUP + pp->type, pp->x, pp->y, 0, SCREEN_W, true);
+    }
+}
+
+/* Lives and scores at the top, the level number alternating with the high
+ * score (every 128 frames), and the password when a new one is reached. */
+void draw_hud(int num_players, int level) {
+    char buf[64];
+    for (int p = 0, x = HUD_HEAD_X; p < num_players; p++, x += HUD_P2_DX) {
+        dirty_mark_area(x >> 4, 0, 0, 4, 1, 3, 2);
+        snprintf(buf, sizeof buf, "%d", g_world.players[p].lives);
+        sprite_draw(g_hat_sheet, FRAME_HUD_HEAD + p, x, HUD_HEAD_Y, 0, SCREEN_W, true);
+        text_draw(buf, p == 0 ? x - 28 : x + 92, HUD_TEXT_Y, TEXT_CENTRE);   /* left of player 1's head, right of 2's */
+    }
+    if ((uint8_t)g_world.frame_count < 128)
+        snprintf(buf, sizeof buf, "NIVEAU %i", level + 1);
+    else
+        snprintf(buf, sizeof buf, "TOP %i", g_session.high_score);
+    text_draw(buf, SCREEN_W / 2, HUD_TITLE_Y, TEXT_CENTRE);
+    for (int p = 0, x = HUD_SCORE_X; p < num_players; p++, x += HUD_P2_DX) {
+        int32_t score = g_world.players[p].score;
+        if (g_session.high_score < score) g_session.high_score = score;
+        snprintf(buf, sizeof buf, "%i", score);
+        text_draw(buf, x, HUD_TEXT_Y, TEXT_CENTRE);
+    }
+    if (g_world.password_timer) {
+        g_world.password_timer--;
+        snprintf(buf, sizeof buf, "MOT DE PASSE ! %s", g_passwords[g_session.password]);
+        text_draw(buf, SCREEN_W / 2, HUD_PASSWORD_Y, TEXT_CENTRE);
+    }
+}

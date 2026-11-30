@@ -1,0 +1,97 @@
+# Frost Bop
+
+## Build and play
+
+Needs a C compiler, CMake (3.20+; 3.25+ for the presets), Ninja (or make)
+and SDL3. If CMake finds no installed SDL3, it downloads SDL3 and builds it
+with the game (this needs git and a network connection the first time).
+
+```sh
+cmake --preset default            # or: cmake -S . -B build -G Ninja
+cmake --build --preset default
+./build/frostbop                  # finds data/ by itself, or pass the game directory
+```
+
+Add `-DCMAKE_PREFIX_PATH=<SDL3 prefix>` if CMake can't find an installed
+SDL3. The game looks for its data in the directory given as argument, else
+`$FB_DATA`, else `data/` in the current directory, next to the program or
+one level up from it.
+
+Presets (`CMakePresets.json`): `default` (`build/`), `debug`, `asan`
+(AddressSanitizer and UBSan), `ci` (warnings as errors) and `web`.
+
+### Playing
+
+Player 1: arrows, Space to fire, Return. Player 2: E S D F, Shift to fire.
+Escape leaves a game or quits from the menu; the mouse picks menu items.
+Gamepads 1 and 2 control players 1 and 2. Alt+Enter toggles fullscreen.
+
+Keys can be changed in `controls.json` in the save directory (`$FB_SAVE`,
+else `~/.local/share/frostbop/` on Linux, `~/Library/Application
+Support/frostbop/` on macOS, `%APPDATA%\frostbop\` on Windows). The game
+saves nothing else: the menu's choices and the high score last until it
+quits.
+
+`FB_SCALE=n` sets the window's starting size (n × 640×480, default 2).
+`FB_SCALE_MODE` picks how the picture fills the window: `sharp` (default:
+equal-sized pixels, blended only at their edges), `integer` (whole multiples
+only, with borders) or `nearest`.
+
+### Tests
+
+```sh
+cmake --build --preset default && ctest --preset default
+```
+
+- `unit`: `build/frostbop_tests`, C tests without SDL: the JSON reader,
+  random numbers, object pools, ball movement and collisions, input events,
+  key bindings and `controls.json`, files, PNG decoding, and loading the
+  shipped data (plus the messages for broken data files).
+  `build/frostbop_tests ball json` runs only tests with those words in
+  their name.
+- `replay_<name>` (label `replay`): the game plays the recorded input
+  `tests/golden/<name>.rep` without a window or sound, and every frame's
+  picture and sound must match `tests/golden/<name>.fl` (a frame log). The
+  first frame that differs fails the test and is named; rerun it with
+  `FB_SCREENSHOT=<frame>:shot.bmp` to see it. The replays cover the menu
+  (passwords, sound and music), one and two players, normal and expert,
+  game over, and all 50 levels (skipped with the cheat) and the harder
+  second round after them. `ctest --preset default -LE replay` leaves them
+  out.
+
+After a change that's *meant* to change what the game shows or plays, the
+replay tests fail; `cmake --build --preset default --target golden`
+re-records the frame logs (check what changed before keeping them). The
+replays themselves come from `tests/golden/make_replay.py` (scripted menu
+input plus seeded random play); `FB_RECORD=path.rep ./build/frostbop`
+records one by playing.
+
+`-DFB_TESTS=OFF` leaves the tests out. CI (`.github/workflows/ci.yml`)
+runs them on Linux (GCC, Clang, ASan), macOS, Windows (MSVC) and the web.
+
+### In the browser
+
+Needs Emscripten 4 (SDL3 comes with it).
+
+```sh
+export EMSDK=/path/to/emsdk && source "$EMSDK/emsdk_env.sh"
+cmake --preset web && cmake --build --preset web
+ctest --preset web                # optional, needs Chrome
+```
+
+Then open `build-web/frostbop.html` in the browser (double-click works).
+It needs `frostbop-data.js` next to it: the game data and the music
+(9 MB), which a `<script>` tag loads, so no web server is needed. After
+editing a file in `data/`, `cmake --build --preset web` (it only remakes
+the data script) and a page reload show the change.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `game/` | the game: `src/` (logic, drawing, menus, data loading, key bindings), `platform/` (video, sound, entry point on SDL3), `include/` |
+| `host/` | frame scheduler, virtual clock, SDL window and input, audio mixer, files; `third_party/stb_vorbis.c` (Ogg) |
+| `data/` | the game data: `*.png` pictures, `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `sound_n.ogg` |
+| `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
+| `web/` | the browser page (`shell.html`) and `web_data.py`, which packs `data/` for it |
+| `tests/` | the unit tests (`test_*.c`, list in `tests.h`) |

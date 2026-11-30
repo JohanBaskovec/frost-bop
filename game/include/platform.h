@@ -1,0 +1,75 @@
+/* The platform layer under the native game (game/platform/): video,
+ * sound, CD music, input, time and files, on SDL3 and the shared host
+ * modules (host/: frame scheduler, mixer, file lookup).
+ */
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#define SCREEN_W 640
+#define SCREEN_H 480
+
+/* ------------------------------------------------------------------ video */
+/* Surfaces hold full-colour pixels, 0xTTRRGGBB: TT is how see-through the
+ * pixel is, 0 opaque (the screen's pixels always are) .. 255 (PIXEL_CLEAR)
+ * not drawn at all; in between, a keyed blit blends it with what's under it. */
+#define PIXEL_CLEAR 0xff000000u
+#define PICTURE_KEY 0xff00ffu   /* magenta: see-through in a picture */
+
+typedef struct Surface {
+    int w, h, pitch;     /* pitch: pixels from one row to the next */
+    uint32_t *pixels;
+} Surface;
+
+extern Surface *g_front;   /* what's on screen */
+extern Surface *g_back;    /* where everything is drawn; video_flip() shows it */
+
+void video_init(void);
+void video_shutdown(void);
+Surface *surface_create(int w, int h);   /* black */
+void surface_free(Surface *s);           /* NULL is fine */
+/* Fill [l, r) x [t, b), clipped to the surface. */
+void surface_fill(Surface *d, int l, int t, int r, int b, uint32_t rgb);
+/* Copy the source rectangle [l, r) x [t, b) to (x, y), clipped to both
+ * surfaces; if `keyed`, see-through pixels are skipped or blended. What's
+ * drawn is opaque. */
+void surface_blit(Surface *d, int x, int y, const Surface *s, int l, int t, int r, int b, bool keyed);
+/* Show the back buffer (swap with the front). That ends the frame: at most
+ * once per frame, and game_frame() returns right after it. */
+void video_flip(void);
+void video_frame_begin(void);         /* host side: a frame starts */
+void video_present_if_dirty(void);    /* host side: show the front buffer if it changed */
+
+/* Picture `name` of the game directory (a PNG) on a new surface: magenta
+ * (#ff00ff) and pixels less than half opaque are see-through. NULL if it's
+ * missing or broken (*missing tells which). */
+Surface *png_load(const char *name, bool *missing);
+/* Decode a PNG file in memory (png.c), any colour type and bit depth: w*h
+ * colours 0xAARRGGBB (alpha 255 opaque .. 0 clear, from the alpha channel
+ * or tRNS), rows top-down. NULL if it's broken; free() the result. */
+uint32_t *png_decode(const uint8_t *buf, size_t n, int *w, int *h);
+
+/* ------------------------------------------------------------------ sound */
+/* A sound buffer: 8- or 16-bit PCM, mono or stereo. Returns -1 when out of voices. */
+int voice_create(int channels, int bits, int freq, const uint8_t *samples, uint32_t bytes);
+void voice_free(int v);
+void voice_play(int v, bool loop);
+void voice_stop(int v);
+void voice_rewind(int v);
+
+/* Music: music/<name>.ogg or .wav in the game directory, looping. */
+bool music_exists(const char *name);
+void music_audio_play(const char *name);   /* from the start; replaces the tune playing */
+void music_audio_stop(void);
+
+/* ------------------------------------------------------------------ input */
+/* Keys, gamepads, typed characters and the mouse: fb/input.h (key_down,
+ * pad_state, input_next) and fb/keys.h. */
+#include "fb/input.h"
+#include "fb/keys.h"
+
+/* ------------------------------------------------------------------ system */
+int32_t clock_ms(void);   /* CRT clock(): virtual milliseconds since startup (frames x 1000 / 60) */
+void message_box(const char *text, const char *caption);
+/* Files: vfs_read("menu.png", &size) and the rest of fb/vfs.h. */
+#include "fb/vfs.h"

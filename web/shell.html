@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frost Bop</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 15px/1.45 system-ui, sans-serif; }
+  main { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; gap: 14px; padding: 12px; box-sizing: border-box; }
+  #canvas { display: none; background: #000; image-rendering: pixelated; outline: none;
+            width: min(96vw, calc((100vh - 70px) * 4 / 3)) !important; height: auto !important; aspect-ratio: 4 / 3; }
+  body.playing #canvas { display: block; }
+  body.playing #setup { display: none; }
+  #setup { text-align: center; }
+  button { font: inherit; padding: 8px 18px; border-radius: 6px; border: 1px solid #666; background: #2a2a2a; color: #eee; cursor: pointer; }
+  button.primary { background: #2d6cdf; border-color: #2d6cdf; font-size: 18px; padding: 10px 34px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .small { font-size: 13px; color: #999; }
+  #bar { display: none; gap: 10px; align-items: center; }
+  body.playing #bar { display: flex; }
+  #log { max-width: 640px; max-height: 9em; overflow: auto; white-space: pre-wrap; font: 12px monospace; color: #c88; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <section id="setup">
+    <h1>Frost Bop</h1>
+    <p><button class="primary" id="play" disabled>Play</button></p>
+    <p id="status" class="small">Loading…</p>
+  </section>
+  <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="bar" class="small">
+    <button id="fullscreen">Fullscreen</button>
+    <span>Player 1: arrows + Space · Player 2: E S D F + Shift · menu: mouse</span>
+  </div>
+  <pre id="log"></pre>
+  <pre id="framelog" hidden></pre>
+</main>
+<script>
+"use strict";
+/* Frost Bop's web build. The code is in this page; the game data (data/,
+ * music included) comes from frostbop-data.js next to it (web/web_data.py),
+ * which puts it at /fb/data before main. Saves persist in this browser (IndexedDB). */
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+function log(text) {
+  console.log(text);
+  if (/error|cannot|trap|not found|abort|exited with code [1-9]|bad (data|map|picture)|MessageBox/i.test(text))
+    $("log").textContent += text + "\n";
+}
+function status(text) { $("status").textContent = text; }
+
+let ready = false, started = false;
+
+async function start() {
+  if (started || !ready) return;
+  started = true;
+  const FS = Module.FS;
+  FS.mkdir("/save");
+  FS.mount(Module.IDBFS, {}, "/save");
+  await new Promise(r => FS.syncfs(true, r));
+  const sync = () => FS.syncfs(false, () => {});
+  setInterval(sync, 10000);
+  addEventListener("pagehide", sync);
+  if (params.get("replay"))   // testing: ?replay=URL (an input log, e.g. a data: URL; see tests/web_replay_test.py)
+    FS.writeFile("/replay.fbr", new Uint8Array(await (await fetch(params.get("replay"))).arrayBuffer()));
+  document.body.classList.add("playing");
+  $("canvas").focus();
+  Module.callMain([]);
+}
+
+$("play").onclick = () => start();
+$("fullscreen").onclick = () => $("canvas").requestFullscreen();
+
+var Module = {
+  canvas: $("canvas"),
+  print: log,
+  printErr: log,
+  setStatus(text) { if (text) status(text.replace(/Downloading data\.\.\. \((\d+)\/(\d+)\)/,
+                                                     (_, a, b) => `Loading… ${Math.round(a / b * 100)} %`)); },
+  // The C environment is captured during startup, so it's set here, before main.
+  preRun: [() => {
+    const env = Module.ENV;
+    Object.assign(env, { FB_DATA: "/fb/data", FB_SAVE: "/save", FB_SCALE: "1", FB_NO_MSGBOX: "1" });
+    for (const kvp of (params.get("env") || "").split(",").filter(Boolean)) {   // testing: ?env=FB_X=1,FB_Y=2
+      const [k, v] = kvp.split("=");
+      if (/^FB_[A-Z_]+$/.test(k)) env[k] = v ?? "1";
+    }
+    if (params.get("replay")) env.FB_REPLAY = "/replay.fbr";
+    if (params.has("framelog")) env.FB_FRAMELOG = "/framelog.bin";
+  }],
+  // When the game ends. Testing: ?framelog puts the frame log on the page, base64-encoded.
+  onGameExit(code) {
+    if (params.has("framelog")) {
+      const bytes = Module.FS.readFile("/framelog.bin");
+      let s = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      $("framelog").textContent = btoa(s);
+    }
+    document.title = `Frost Bop (exited with code ${code})`;
+  },
+  onRuntimeInitialized() {
+    if (!Module.dataLoaded) {
+      status("frostbop-data.js is missing: it has to be next to this page (cmake --build makes it).");
+      return;
+    }
+    ready = true;
+    $("play").disabled = false;
+    status("Saves are kept in this browser.");
+    if (params.has("autostart")) start();
+  },
+};
+</script>
+<script src="frostbop-data.js"></script>
+{{{ SCRIPT }}}
+</body>
+</html>

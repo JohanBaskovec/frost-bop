@@ -1,0 +1,300 @@
+/* Players: where they start, moving, firing, against balls, bonuses, dying. */
+#include <math.h>
+#include <string.h>
+
+#include "game.h"
+
+enum {
+    SPAWN_SHIELD_FRAMES = 240,   /* 4 s of shield at the start and after dying */
+    SHIELD_BONUS_FRAMES = 480,   /* 8 s */
+    /* weapon bonuses last this many seconds, less one per difficulty level */
+    GRAPPLE_SECONDS = 48, DOUBLE_SHOT_SECONDS = 33, LASER_SECONDS = 18,
+};
+
+static int weapon_frames(int seconds) { return (seconds - g_session.difficulty) * 60; }
+
+int player_start_x(int kind, int p, int num_players) {
+    switch (kind) {
+    case LEVEL_SPLIT_START: return p == 0 ? 128 : 232;
+    case LEVEL_RIGHT_START: return p != 0 ? 528 : num_players < 2 ? 464 : 400;
+    default: return num_players < 2 ? 319 : 279 + 80 * p;   /* the middle */
+    }
+}
+
+bool point_in_rect(int x, int y, int left, int top, int right, int bottom) {
+    return !(x < left || y < top || right < x || bottom < y);
+}
+
+/* Set p->hit if a corner of the player's box is inside a ball's box (a
+ * square of half-size radius * sqrt(2) / 2 around its centre). */
+void player_vs_balls(Player *p) {
+    float px = (float)p->x, py = (float)p->y;
+    for (int i = 0; i < MAX_BALLS; i++) {
+        Ball *b = &g_world.balls[i];
+        if (b->type == -1) continue;
+        int r = BALL_RADIUS(b->type);
+        double half_w = PLAYER_HALF_W;
+        float player_left = (float)(px - half_w), player_top = (float)(py - (double)PLAYER_HEIGHT);
+        float player_right = (float)(half_w + px), player_bottom = py;
+        double half = sqrt((double)(r * r * 2)) * 0.5;
+        float ball_half = (float)half;
+        float ball_left = (float)((double)b->x - half);        /* unrounded half here... */
+        float ball_top = (float)((double)b->y - ball_half);     /* ...the stored float from here on */
+        int bottom = ftol((double)b->y + ball_half);
+        int right = ftol((double)b->x + ball_half);
+        int top = ftol(ball_top), left = ftol(ball_left);
+        if (point_in_rect(ftol(player_left), ftol(player_top), left, top, right, bottom) ||
+            point_in_rect(ftol(player_right), ftol(player_top), left, top, right, bottom) ||
+            point_in_rect(ftol(player_right), ftol(player_bottom), left, top, right, bottom) ||
+            point_in_rect(ftol(player_left), ftol(player_bottom), left, top, right, bottom))
+            p->hit = 1;
+    }
+}
+
+void player_spawn(Player *pl, int p, int kind, int num_players) {
+    pl->state = PLAYER_STAND;
+    pl->anim = 0;
+    pl->x = player_start_x(kind, p, num_players);
+    pl->y = PLAYER_FLOOR_Y;
+    pl->bonus_timer = 0;
+    pl->shot_kind = SHOT_HARPOON;
+    pl->laser = 0;
+    pl->active_shots = 0;
+    pl->max_shots = 1;
+    pl->shield = SPAWN_SHIELD_FRAMES;
+}
+
+static void player_fire(Player *pl, int p) {
+    int per_fire = pl->laser ? 3 : 1;
+    if (pl->max_shots - pl->active_shots < per_fire) {
+        /* fire again with a grapple stuck in the ceiling: let go of it */
+        if (pl->shot_kind == SHOT_GRAPPLE && pl->laser == 0) g_world.shots[pl->shot_ids[0]].hit = 1;
+        return;
+    }
+    sound_play(per_fire == 1 ? SND_SHOT : SND_LASER, false);
+    for (int j = 0; j < per_fire; j++) {
+        int n = shot_alloc();
+        if (n == -1) continue;
+        Shot *s = &g_world.shots[n];
+        pl->fire_latch = 1;
+        pl->shot_ids[pl->active_shots++] = n;
+        pl->anim = 0;
+        s->kind = pl->shot_kind;
+        s->player = p;
+        s->hit = 0;
+        if (!pl->laser) {
+            pl->state = PLAYER_SHOOT;
+            s->mode = SHOT_RISING;
+            s->speed = 5;
+        } else {
+            pl->state = PLAYER_SHOOT_LASER;
+            s->mode = SHOT_LASER;
+            s->speed = 12;
+        }
+        switch (j) {   /* the laser fires from the hat and both hands */
+        case 0: s->x = pl->x + 4; s->y_bottom = pl->y; break;
+        case 1: s->x = pl->x - 4; s->y_bottom = pl->y + 8; break;
+        case 2: s->x = pl->x + 12; s->y_bottom = pl->y + 8; break;
+        }
+        s->left = s->x;
+        s->y_top = s->y_bottom - 24;
+    }
+}
+
+/* The list keeps the order the shots were fired in (a grapple let go of is
+ * the oldest). A shot that isn't on it changes nothing: a player who died and
+ * came back has a new list, while their old shots fly on. */
+void player_forget_shot(Player *pl, int shot) {
+    for (int k = 0; k < pl->active_shots; k++) {
+        if (pl->shot_ids[k] != shot) continue;
+        memmove(&pl->shot_ids[k], &pl->shot_ids[k + 1], (size_t)(pl->active_shots - k - 1) * sizeof *pl->shot_ids);
+        pl->active_shots--;
+        return;
+    }
+}
+
+/* Walking sideways; against a wall, step off the top of a ladder. */
+static bool player_walk(Player *pl, int dir) {
+    int x = pl->x + 3 * dir;
+    if (!(map_attr_at(x, pl->y) & TILE_SOLID)) {
+        pl->x = x;
+        if (dir < 0 && pl->x < PLAYER_MIN_X) pl->x = PLAYER_MIN_X;
+        if (dir > 0 && pl->x > PLAYER_MAX_X) pl->x = PLAYER_MAX_X;
+        if (pl->state & PLAYER_WALK) {
+            pl->dir = dir;
+            return true;
+        }
+        if (pl->state != PLAYER_TURN) {
+            pl->state = PLAYER_TURN;
+            pl->anim = 0;
+            pl->dir = dir;
+        }
+    } else if ((map_attr_at(pl->x, pl->y) & TILE_LADDER) && !(map_attr_at(pl->x, pl->y - 16) & TILE_LADDER)) {
+        pl->y = (pl->y & 0xfff0) - 1;
+    }
+    return false;
+}
+
+void player_update(Player *pl, int p, uint8_t keys) {
+    if (pl->dying || pl->dead) return;
+    player_vs_balls(pl);
+    if (pl->hit) {
+        pl->hit = 0;
+        if (!pl->shield) {
+            sound_play(SND_PLAYER_HIT, false);
+            pl->dying = 1;
+            pl->fall_y = (float)pl->y;
+            pl->fall_vy = -8.0f;
+        }
+    }
+    if (pl->y < PLAYER_FLOOR_Y && map_attr_at(pl->x, pl->y + 1) == 0) {
+        pl->state = PLAYER_FALL;
+        pl->anim = 0;
+        pl->y += 4;
+        if (pl->y > PLAYER_FLOOR_Y) pl->y = PLAYER_FLOOR_Y;
+        return;
+    }
+    if (pl->state & PLAYER_FALL) {
+        pl->state = PLAYER_LAND;
+        pl->anim = 0;
+    }
+
+    bool walking = false;
+    if ((keys & INPUT_LEFT) && pl->x > PLAYER_MIN_X) walking = player_walk(pl, -1);
+    if ((keys & INPUT_RIGHT) && pl->x < PLAYER_MAX_X) walking = player_walk(pl, 1) || walking;
+    if (!walking && (pl->state & PLAYER_WALK)) {
+        pl->state = PLAYER_STOP;
+        pl->anim = 0;
+    }
+
+    bool climbing = false;
+    if ((keys & INPUT_UP) && (map_attr_at(pl->x, pl->y) & TILE_LADDER)) {
+        climbing = true;
+        pl->state = PLAYER_CLIMB;
+        pl->anim = 0;
+        pl->y -= 2;
+    }
+    if ((keys & INPUT_DOWN) && pl->y < PLAYER_FLOOR_Y && (map_attr_at(pl->x, pl->y + 1) & TILE_LADDER)) {
+        climbing = true;
+        pl->state = PLAYER_CLIMB;
+        pl->anim = 0;
+        pl->y += 2;
+        if (pl->y > PLAYER_FLOOR_Y) pl->y = PLAYER_FLOOR_Y;
+    }
+    if (!climbing && (pl->state & PLAYER_CLIMB)) {
+        pl->state = PLAYER_STAND;
+        pl->anim = 0;
+    }
+
+    /* stopping slides one more pixel per frame */
+    if ((pl->state & PLAYER_STOP) && !(map_attr_at(pl->x + pl->dir, pl->y) & TILE_SOLID)) {
+        pl->x += pl->dir;
+        if (pl->x < PLAYER_MIN_X) pl->x = PLAYER_MIN_X;
+        if (pl->x > PLAYER_MAX_X) pl->x = PLAYER_MAX_X;
+    }
+
+    if (!(keys & INPUT_FIRE))
+        pl->fire_latch = 0;
+    else if (!pl->fire_latch)
+        player_fire(pl, p);
+}
+
+void player_collect(Player *pl) {
+    for (int i = 0; i < MAX_BONUSES; i++) {
+        Bonus *o = &g_world.bonuses[i];
+        if (o->type == -1) continue;
+        int bx = o->x, by = o->y;
+        if (bx - 8 > pl->x || bx + 8 < pl->x || by - 16 > pl->y || by < pl->y) continue;
+        switch (o->type) {
+        case BONUS_SHIELD:
+            sound_play(SND_BONUS, false);
+            pl->shield = SHIELD_BONUS_FRAMES;
+            break;
+        case BONUS_GRAPPLE:
+            sound_play(SND_BONUS, false);
+            if (pl->laser) break;
+            pl->shot_kind = SHOT_GRAPPLE;
+            if (pl->max_shots > 2) pl->max_shots = 2;
+            pl->bonus_timer = weapon_frames(GRAPPLE_SECONDS);
+            break;
+        case BONUS_DOUBLE_SHOT:
+            sound_play(SND_BONUS, false);
+            if (pl->laser) break;
+            pl->max_shots = 2;
+            pl->bonus_timer = weapon_frames(DOUBLE_SHOT_SECONDS);
+            break;
+        case BONUS_FREEZE:   /* every ball */
+            sound_play(SND_FREEZE, false);
+            for (int b = 0; b < MAX_BALLS; b++) {
+                if (g_world.balls[b].type == -1) continue;
+                g_world.balls[b].frozen = FREEZE_FRAMES;
+                g_world.balls[b].freeze_anim = 0;
+            }
+            break;
+        case BONUS_LASER:
+            sound_play(SND_BONUS, false);
+            pl->laser = 1;
+            pl->max_shots = 6;
+            pl->bonus_timer = weapon_frames(LASER_SECONDS);
+            break;
+        case BONUS_SPLIT:   /* every ball that can be split */
+            sound_play(SND_BONUS, false);
+            bool split[MAX_BALLS];
+            for (int b = 0; b < MAX_BALLS; b++) split[b] = g_world.balls[b].type > 0;
+            for (int b = 0; b < MAX_BALLS; b++) {
+                if (!split[b]) continue;
+                ball_split(b);
+                ball_remove(b);
+            }
+            break;
+        default: {   /* BONUS_POINTS.. */
+            sound_play(SND_BONUS, false);
+            int n = popup_alloc();
+            if (n == -1) break;
+            ScorePopup *pp = &g_world.popups[n];
+            pp->type = 0;
+            pp->x = bx;
+            pp->y = by - 16;
+            pp->timer = POPUP_FRAMES;
+            pl->score += POPUP_POINTS(pp->type);
+            break;
+        }
+        }
+        bonus_remove(i);
+    }
+}
+
+bool player_live(Player *pl, int p, int kind, int num_players) {
+    if (pl->dying) {   /* jump up, then fall off the bottom of the screen */
+        pl->state = PLAYER_DYING;
+        pl->anim = 0;
+        pl->y = ftol(pl->fall_y);
+        pl->fall_y = (float)((double)pl->fall_y + pl->fall_vy);
+        pl->fall_vy = (float)((double)pl->fall_vy + 0.25);
+        if (pl->y >= PLAYER_GONE_Y) {
+            pl->dying = 0;
+            if (--pl->lives > 0)
+                player_spawn(pl, p, kind, num_players);
+            else
+                pl->dead = 1;
+        }
+    }
+    if (pl->dead) return false;
+
+    if (pl->shield && g_world.frame_count % pl->sparkle_period == 0) {
+        /* sparkles come faster while moving */
+        if (pl->state != PLAYER_STAND) {
+            if (--pl->sparkle_period < SPARKLE_PERIOD_MIN) pl->sparkle_period = SPARKLE_PERIOD_MIN;
+        } else if (++pl->sparkle_period > SPARKLE_PERIOD_MAX) {
+            pl->sparkle_period = SPARKLE_PERIOD_MAX;
+        }
+        int n = sparkle_alloc();
+        if (n != -1) {
+            g_world.sparkles[n].active = 0;
+            g_world.sparkles[n].frame = 0;
+            g_world.sparkles[n].x = pl->x;
+            g_world.sparkles[n].y = pl->y;
+        }
+    }
+    return true;
+}

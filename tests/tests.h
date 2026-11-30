@@ -1,0 +1,261 @@
+/* Every test, in the order they run (main.c). A new test: write a
+ * `void name(void)` in a test_*.c file, declare it here and add it to
+ * TEST_LIST (T_ISOLATED: run in a child process). */
+#pragma once
+
+/* helpers shared between test files (test_objects.c) */
+void reset_objects(void);   /* every pool empty, players and the dirty map zeroed */
+int count_balls(void);
+
+void rand_matches_pcg32(void);
+void rand_below_is_in_range_and_even(void);
+void rand_is_reproducible(void);
+void ftol_truncates_like_x87(void);
+void dirty_mark_keeps_the_larger_count(void);
+void dirty_mark_ignores_cells_off_screen(void);
+void pools_allocate_the_first_free_slot(void);
+void pools_report_full(void);
+void ball_remove_frees_and_marks_dirty(void);
+void ball_split_makes_two_smaller_balls(void);
+void smallest_ball_disappears_when_split(void);
+void ball_split_leaves_a_pop(void);
+void ball_split_with_no_free_pop(void);
+void ball_split_with_a_full_pool(void);
+void shot_remove_frees_and_marks_dirty(void);
+void bonus_drop_follows_the_random_numbers(void);
+void bonus_drop_rate_is_28_in_32(void);
+void bonus_drop_with_no_free_slot(void);
+void other_removals_free_their_slot(void);
+void json_scalars(void);
+void json_string_escapes(void);
+void json_containers(void);
+void json_large_array(void);
+void json_line_numbers(void);
+void json_byte_order_mark(void);
+void json_syntax_errors(void);
+void json_error_has_line(void);
+void json_nesting_limit(void);
+void json_tiny_error_buffer(void);
+void json_not_null_terminated(void);
+void json_accessors(void);
+void tile_attr_at_reads_the_cell_under_a_pixel(void);
+void ball_falls_under_gravity(void);
+void frozen_ball_stays_put(void);
+void game_speed_scales_movement(void);
+void ball_bounces_off_the_floor(void);
+void ball_bounces_off_the_walls(void);
+void ball_bounces_off_the_ceiling(void);
+void speed_limits_hold(void);
+void balls_stay_on_screen(void);
+void ball_movement_is_deterministic(void);
+void ball_lands_on_a_solid_tile_at_its_bounce_speed(void);
+void ball_hits_the_underside_of_a_tile(void);
+void ball_bounces_off_a_tile_wall(void);
+void spring_tile_throws_the_ball_back_faster(void);
+void ladders_dont_stop_balls(void);
+void shot_pops_the_ball_it_crosses(void);
+void shot_must_cover_the_centre(void);
+void spent_shot_pops_nothing(void);
+void shot_pops_one_ball_at_a_time(void);
+void relaunch_throws_every_ball_up_and_right(void);
+void point_in_rect_includes_its_edges(void);
+void player_is_hit_by_a_ball_on_their_head(void);
+void player_is_missed_by_a_ball_far_away(void);
+void player_hit_test_uses_the_corners(void);
+void player_ignores_free_ball_slots(void);
+void bonus_is_collected_under_the_feet_only(void);
+void weapon_bonuses_last_less_on_harder_levels(void);
+void laser_ignores_other_weapon_bonuses(void);
+void freeze_bonus_freezes_every_ball(void);
+void split_bonus_splits_every_ball_once(void);
+void points_bonus_scores_and_shows_a_popup(void);
+void forgetting_a_shot_keeps_the_others_in_order(void);
+void forgetting_a_shot_not_on_the_list_changes_nothing(void);
+void grapple_lets_go_of_the_oldest_shot(void);
+void shots_from_before_dying_dont_free_new_ones(void);
+void key_down_and_up(void);
+void some_keys_also_type_a_character(void);
+void key_zero_is_ignored(void);
+void mouse_moves_are_coalesced(void);
+void mouse_buttons(void);
+void full_queue_drops_new_events(void);
+void input_reset_clears_everything(void);
+void gamepad_state(void);
+void key_names(void);
+void default_bindings(void);
+void controls_json_rebinds_players_1_and_2(void);
+void controls_json_mistakes_are_reported(void);
+void no_controls_json_is_fine(void);
+void vfs_reads_whole_files(void);
+void vfs_save_dir_is_separate(void);
+void framelog_video_hash_sees_colours(void);
+void framelog_data_hash_depends_on_bytes_and_length(void);
+void shipped_data_loads(void);
+void shipped_files_are_all_there(void);
+void shipped_maps_load(void);
+void shipped_tile_set(void);
+void shipped_levels_start_sensibly(void);
+void shipped_levels_without_a_ufo(void);
+void level_no_ufo_must_be_true_or_false(void);
+void map_layout_in_memory(void);
+void map_without_foreground(void);
+void bad_maps_stop_the_game_with_a_message(void);
+void missing_map_stops_the_game(void);
+void missing_levels_file(void);
+void missing_sprites_file(void);
+void missing_tiles_file(void);
+void tile_animation_out_of_range(void);
+void level_with_old_tile_animations(void);
+void levels_syntax_error(void);
+void level_ball_size_out_of_range(void);
+void level_ball_at_x_zero(void);
+void level_missing_map(void);
+void bad_password(void);
+void password_too_long(void);
+void password_of_16_letters_with_spaces(void);
+void non_latin1_text(void);
+void sprites_wrong_grid_size(void);
+void sprites_frame_out_of_range(void);
+void sprites_frame_with_a_size(void);
+void sprites_missing_sheet(void);
+void data_file_not_an_object(void);
+void png_rgba_keeps_alpha(void);
+void png_indexed_gives_palette_colours(void);
+void png_trns_gives_alpha(void);
+void png_interlaced(void);
+void png_grey_stored_and_16_bit(void);
+void png_broken_files_are_rejected(void);
+void shipped_pictures_decode(void);
+void png_load_keeps_alpha(void);
+void keyed_blit_blends_see_through_pixels(void);
+
+#define TEST_LIST \
+    /* test_objects.c */ \
+    T(rand_matches_pcg32) \
+    T(rand_below_is_in_range_and_even) \
+    T(rand_is_reproducible) \
+    T(ftol_truncates_like_x87) \
+    T(dirty_mark_keeps_the_larger_count) \
+    T(dirty_mark_ignores_cells_off_screen) \
+    T(pools_allocate_the_first_free_slot) \
+    T(pools_report_full) \
+    T(ball_remove_frees_and_marks_dirty) \
+    T(ball_split_makes_two_smaller_balls) \
+    T(smallest_ball_disappears_when_split) \
+    T(ball_split_leaves_a_pop) \
+    T(ball_split_with_no_free_pop) \
+    T(ball_split_with_a_full_pool) \
+    T(shot_remove_frees_and_marks_dirty) \
+    T(bonus_drop_follows_the_random_numbers) \
+    T(bonus_drop_rate_is_28_in_32) \
+    T(bonus_drop_with_no_free_slot) \
+    T(other_removals_free_their_slot) \
+    /* test_json.c */ \
+    T(json_scalars) \
+    T(json_string_escapes) \
+    T(json_containers) \
+    T(json_large_array) \
+    T(json_line_numbers) \
+    T(json_byte_order_mark) \
+    T(json_syntax_errors) \
+    T(json_error_has_line) \
+    T(json_nesting_limit) \
+    T(json_tiny_error_buffer) \
+    T(json_not_null_terminated) \
+    T(json_accessors) \
+    /* test_balls.c */ \
+    T(tile_attr_at_reads_the_cell_under_a_pixel) \
+    T(ball_falls_under_gravity) \
+    T(frozen_ball_stays_put) \
+    T(game_speed_scales_movement) \
+    T(ball_bounces_off_the_floor) \
+    T(ball_bounces_off_the_walls) \
+    T(ball_bounces_off_the_ceiling) \
+    T(speed_limits_hold) \
+    T(balls_stay_on_screen) \
+    T(ball_movement_is_deterministic) \
+    T(ball_lands_on_a_solid_tile_at_its_bounce_speed) \
+    T(ball_hits_the_underside_of_a_tile) \
+    T(ball_bounces_off_a_tile_wall) \
+    T(spring_tile_throws_the_ball_back_faster) \
+    T(ladders_dont_stop_balls) \
+    T(shot_pops_the_ball_it_crosses) \
+    T(shot_must_cover_the_centre) \
+    T(spent_shot_pops_nothing) \
+    T(shot_pops_one_ball_at_a_time) \
+    T(relaunch_throws_every_ball_up_and_right) \
+    T(point_in_rect_includes_its_edges) \
+    T(player_is_hit_by_a_ball_on_their_head) \
+    T(player_is_missed_by_a_ball_far_away) \
+    T(player_hit_test_uses_the_corners) \
+    T(player_ignores_free_ball_slots) \
+    /* test_player.c */ \
+    T(bonus_is_collected_under_the_feet_only) \
+    T(weapon_bonuses_last_less_on_harder_levels) \
+    T(laser_ignores_other_weapon_bonuses) \
+    T(freeze_bonus_freezes_every_ball) \
+    T(split_bonus_splits_every_ball_once) \
+    T(points_bonus_scores_and_shows_a_popup) \
+    T(forgetting_a_shot_keeps_the_others_in_order) \
+    T(forgetting_a_shot_not_on_the_list_changes_nothing) \
+    T(grapple_lets_go_of_the_oldest_shot) \
+    T(shots_from_before_dying_dont_free_new_ones) \
+    /* test_host.c */ \
+    T(key_down_and_up) \
+    T(some_keys_also_type_a_character) \
+    T(key_zero_is_ignored) \
+    T(mouse_moves_are_coalesced) \
+    T(mouse_buttons) \
+    T(full_queue_drops_new_events) \
+    T(input_reset_clears_everything) \
+    T(gamepad_state) \
+    T(key_names) \
+    T(default_bindings) \
+    T_ISOLATED(controls_json_rebinds_players_1_and_2) \
+    T_ISOLATED(controls_json_mistakes_are_reported) \
+    T(no_controls_json_is_fine) \
+    T(vfs_reads_whole_files) \
+    T(vfs_save_dir_is_separate) \
+    T(framelog_video_hash_sees_colours) \
+    T(framelog_data_hash_depends_on_bytes_and_length) \
+    /* test_data.c */ \
+    T_ISOLATED(shipped_data_loads) \
+    T_ISOLATED(shipped_files_are_all_there) \
+    T_ISOLATED(shipped_maps_load) \
+    T_ISOLATED(shipped_tile_set) \
+    T_ISOLATED(shipped_levels_start_sensibly) \
+    T_ISOLATED(shipped_levels_without_a_ufo) \
+    T(map_layout_in_memory) \
+    T(map_without_foreground) \
+    T(bad_maps_stop_the_game_with_a_message) \
+    T(missing_map_stops_the_game) \
+    T_ISOLATED(missing_levels_file) \
+    T_ISOLATED(missing_sprites_file) \
+    T_ISOLATED(missing_tiles_file) \
+    T_ISOLATED(tile_animation_out_of_range) \
+    T_ISOLATED(level_with_old_tile_animations) \
+    T_ISOLATED(levels_syntax_error) \
+    T_ISOLATED(level_ball_size_out_of_range) \
+    T_ISOLATED(level_ball_at_x_zero) \
+    T_ISOLATED(level_missing_map) \
+    T_ISOLATED(bad_password) \
+    T_ISOLATED(password_too_long) \
+    T_ISOLATED(password_of_16_letters_with_spaces) \
+    T_ISOLATED(non_latin1_text) \
+    T_ISOLATED(sprites_wrong_grid_size) \
+    T_ISOLATED(sprites_frame_out_of_range) \
+    T_ISOLATED(sprites_frame_with_a_size) \
+    T_ISOLATED(sprites_missing_sheet) \
+    T_ISOLATED(data_file_not_an_object) \
+    T_ISOLATED(level_no_ufo_must_be_true_or_false) \
+    /* test_png.c */ \
+    T(png_rgba_keeps_alpha) \
+    T(png_indexed_gives_palette_colours) \
+    T(png_trns_gives_alpha) \
+    T(png_interlaced) \
+    T(png_grey_stored_and_16_bit) \
+    T(png_broken_files_are_rejected) \
+    T(shipped_pictures_decode) \
+    T(png_load_keeps_alpha) \
+    T(keyed_blit_blends_see_through_pixels) \
+    /* end */
