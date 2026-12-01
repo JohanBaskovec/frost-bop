@@ -22,21 +22,20 @@ KEYS = dict(LEFT=80, RIGHT=79, UP=82, DOWN=81, SPACE=44, RETURN=40, ESCAPE=41,
 # each player's left, right, up, down, fire (the usual keys)
 PLAYER_KEYS = (['LEFT', 'RIGHT', 'UP', 'DOWN', 'SPACE'], ['S', 'F', 'E', 'D', 'LSHIFT'],
                ['J', 'L', 'I', 'K', 'H'], ['KP4', 'KP6', 'KP8', 'KP5', 'KP0'])
-# menu lines (game/src/menu.c): line n is under the mouse from y = 284 + 24n
-# (on the screens with more lines, from y = 260 + 22n: click(n, close=True))
+# menu lines (game/src/menu.c): line n is under the mouse from y = 132 + 28n
 SOLO, MULTI, OPTIONS, _, QUIT = range(5)          # the main screen
 SOUND, MUSIC, KEY_SETUP, _, OPTIONS_BACK = range(5)   # options
 NEW_GAME, DIFFICULTY, PASSWORD, _, _, BACK = range(6)   # one player
 L_NEW_GAME, L_PLAYERS, L_DIFFICULTY, L_PASSWORD = range(4)   # local
 LOCAL = 0                                         # multiplayer
-K_LEFT, K_UP, K_DOWN, K_RIGHT, K_FIRE, _, _, K_BACK = range(1, 9)   # a player's keys (close)
+K_LEFT, K_UP, K_DOWN, K_RIGHT, K_FIRE, _, _, K_BACK = range(1, 9)   # a player's keys
 
 
 class Replay:
     def __init__(self, seed):
         self.rnd = random.Random(seed)
         self.events = {}   # frame -> [(type, a, b, c)]
-        self.f = 120       # the menu is up by then
+        self.f = 240       # the menu is up by then (after the splash screen: 2 s)
         self.keys = [list(k) for k in PLAYER_KEYS]   # what play() presses
 
     def at(self, f, *evs):
@@ -50,15 +49,15 @@ class Replay:
         self.key(k, False, self.f + hold)
         self.f += then
 
-    def click(self, item, then=30, close=False):
-        c = 320 | ((260 + 22 * item if close else 284 + 24 * item) + 10) << 16
+    def click(self, item, then=30):
+        c = 320 | (132 + 28 * item + 10) << 16
         self.at(self.f, (EV_MOUSE_MOVE, 0, 0, c))
         self.at(self.f + 2, (EV_MOUSE_BUTTON, 1, 1, c))
         self.at(self.f + 5, (EV_MOUSE_BUTTON, 1, 0, c))
         self.f += then
 
     def sweep(self):
-        """The mouse zigzagging over the logo (it must leave no trail)."""
+        """The mouse zigzagging over the logo and the lines (it must leave no trail)."""
         for i in range(120):
             x, y = 60 + i * 4, 40 + (i % 40) * 5
             self.at(self.f, (EV_MOUSE_MOVE, 0, 0, x | y << 16))
@@ -199,7 +198,7 @@ def keys_and_three_players():
     r.click(OPTIONS)
     r.click(KEY_SETUP)
     r.click(2)                  # JOUEUR 3
-    r.click(K_FIRE, close=True)
+    r.click(K_FIRE)
     r.tap('G')
     r.mouse_away()
     r.tap('DOWN')               # (nothing selected: the first) GAUCHE

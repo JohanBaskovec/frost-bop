@@ -9,7 +9,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { sleep } from "./browser.mjs";
-import { ROOM, createRoom, joinByCode, readyAndStart, roomLine } from "./menu.mjs";
+import { ROOM, createRoom, joinByCode, line, readyAndStart } from "./menu.mjs";
 import { startSite } from "./site.mjs";
 
 let site, browser, base;
@@ -28,9 +28,9 @@ const OVER = /online game over after frame (\d+)/;
 const ENDED = /online play ended: (.*)/;
 const DIFFER = /online games differ/;
 
-/* A page with the game running, at its menu. */
+/* A page with the game running, at its menu (FB_SPLASH=0: without the splash screen). */
 async function openGame(query = "") {
-    const page = await browser.newPage(`${base}/?autostart&env=FB_NET_TRACE=1${query}`);
+    const page = await browser.newPage(`${base}/?autostart&env=FB_NET_TRACE=1,FB_SPLASH=0${query}`);
     await page.waitFor("document.body.classList.contains('playing')", 30_000, "the game to start");
     await sleep(1500);   /* (its menu's picture loading) */
     return page;
@@ -105,7 +105,7 @@ test("the copied link joins the room; the other player leaving is reported", { t
     const code = await createRoom(host);
     await host.eval(`window.copied = [];
                      navigator.clipboard.writeText = text => (window.copied.push(text), Promise.resolve());`);
-    await host.click(...roomLine(ROOM.LINK));   /* COPIER LE LIEN */
+    await host.click(...line(ROOM.LINK));   /* COPIER LE LIEN */
     const link = await host.eval("window.copied[0]");
     assert.equal(link, `${base}/?salle=${code}`);
 
@@ -141,7 +141,7 @@ test("the room before the game: settings, ready, start; a guest leaving frees th
     const code = await createRoom(host);
     const room = expr => host.eval(`Module.fbNet.room.${expr}`);
     assert.deepEqual([await room("level"), await room("difficulty")], [0, 1]);   /* level 1, normal (the menu's) */
-    await host.click(...roomLine(ROOM.GO));   /* COMMENCER, alone: greyed */
+    await host.click(...line(ROOM.GO));   /* COMMENCER, alone: greyed */
 
     const first = await openGame(`&salle=${code}`);
     await first.waitFor("Module.fbNet.players.length === 2", 15_000, "the guest in the room");
@@ -154,13 +154,13 @@ test("the room before the game: settings, ready, start; a guest leaving frees th
     await guest.key(" ");   /* PRET (selected at first), by key */
     await host.waitFor("Module.fbNet.players[1] === true", 10_000, "the guest ready");
 
-    await host.click(...roomLine(ROOM.DIFFICULTY));   /* NIVEAU : DIFFICILE: the guest isn't ready any more */
+    await host.click(...line(ROOM.DIFFICULTY));   /* NIVEAU : DIFFICILE: the guest isn't ready any more */
     await guest.waitFor("Module.fbNet.room.difficulty === 2 && Module.fbNet.players[1] === false", 10_000, "the new difficulty");
-    await host.click(...roomLine(ROOM.PASSWORD));   /* MOT DE PASSE: CRITIQUE, level 15 */
+    await host.click(...line(ROOM.PASSWORD));   /* MOT DE PASSE: CRITIQUE, level 15 */
     await host.type("critique");
     await host.key("Enter");
     await guest.waitFor("Module.fbNet.room.level === 14", 10_000, "the new start");
-    await host.click(...roomLine(ROOM.GO));   /* COMMENCER: greyed, the guest isn't ready */
+    await host.click(...line(ROOM.GO));   /* COMMENCER: greyed, the guest isn't ready */
     await sleep(1000);
     assert.deepEqual([...host.logged(STARTED), ...guest.logged(STARTED)], [], "not started");
 

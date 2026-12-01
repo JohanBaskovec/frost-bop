@@ -7,7 +7,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 
 import { sleep } from "./browser.mjs";
-import { createRoom, line, readyAndStart, roomLine } from "./menu.mjs";
+import { createRoom, line, readyAndStart } from "./menu.mjs";
 import { startSite } from "./site.mjs";
 
 let site, browser, base;
@@ -24,9 +24,9 @@ const CHECK = /online check (\d+) ([0-9a-f]{8}) ok/;
 const OVER = /online game over after frame (\d+)/;
 const ENDED = /online play ended: (.*)/;
 
-/* { env: "FB_X=1,..." } adds to the game's environment. */
+/* { env: "FB_X=1,..." } adds to the game's environment (FB_SPLASH=0: no splash screen). */
 async function openGame(query = "", options = {}) {
-    const env = "FB_NET_TRACE=1" + (options.env ? "," + options.env : "");
+    const env = "FB_NET_TRACE=1,FB_SPLASH=0" + (options.env ? "," + options.env : "");
     const page = await browser.newPage(`${base}/?autostart&env=${env}${query}`, options);
     await page.waitFor("document.body.classList.contains('playing')", 30_000, "the game to start");
     await sleep(1500);
@@ -153,7 +153,7 @@ test("keys changed in the menu are kept in the browser for next time", { timeout
     await page.click(...line(2));       /* OPTIONS */
     await page.click(...line(2));       /* CONFIGURATION DES TOUCHES */
     await page.click(...line(0));       /* JOUEUR 1 */
-    await page.click(...roomLine(5));   /* TIR: waits for a key */
+    await page.click(...line(5));   /* TIR: waits for a key */
     await page.key("g");
     await page.waitFor(`${saved}.includes('"fire": "G"')`, 5000, "controls.json");
     await page.reload();   /* (straight away: it was put in the browser's storage when written) */

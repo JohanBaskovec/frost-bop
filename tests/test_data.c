@@ -126,9 +126,13 @@ void shipped_files_are_all_there(void) {
     for (size_t i = 0; i < sizeof others / sizeof *others; i++)
         if (!exists(others[i])) t_fail(__FILE__, __LINE__, "%s is missing", others[i]);
 
-    for (int i = 0; g_level_sounds[i]; i++) {
+    int16_t ids[16], n = 0;   /* the levels' sounds, and the menu's own (menu.c: and sound_4) */
+    for (int i = 0; g_level_sounds[i]; i++) ids[n++] = g_level_sounds[i];
+    ids[n++] = 9;
+    ids[n++] = 10;
+    for (int i = 0; i < n; i++) {
         SoundData s = {0};
-        CHECK(data_sound(g_level_sounds[i], &s));
+        CHECK(data_sound(ids[i], &s));
         CHECK_INT(s.channels, 1);
         CHECK_INT(s.rate, 22050);
         CHECK(s.samples && s.frames > 1000);

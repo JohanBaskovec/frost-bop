@@ -27,7 +27,7 @@ Player 3: I J K L, H to fire. Player 4: the keypad's 8 4 5 6, 0 to fire.
 Gamepads 1 to 4 control players 1 to 4. Alt+Enter toggles fullscreen.
 Escape leaves a game.
 
-The menu: UN JOUEUR, MULTIJOUEUR (LOCAL: 2 to 4 players on this computer,
+The game opens on its logo for two seconds, then the menu: UN JOUEUR, MULTIJOUEUR (LOCAL: 2 to 4 players on this computer,
 JOUEURS says how many; or EN LIGNE, two players), OPTIONS (sounds, music,
 and CONFIGURATION DES TOUCHES: each player's left, up, down, right and fire
 keys; pick one, then press its new key, or Escape to keep it) and QUITTER.
@@ -36,7 +36,10 @@ which sets the level it starts from (DEPART; an empty one goes back to
 level 1). Players 3 and 4 wear player 2's hat in red and in blue. Pick items with
 the mouse, or with player 1's keys or the first gamepad: up and down to
 move, fire or Return to pick, left and right to change a setting; Escape
-goes back (and quits from the main screen).
+goes back (and quits from the main screen). Lines in green are only text
+(DEPART, the room's code, its players...); a greyed item can't be picked
+for now (COMMENCER until the other player is ready). The menu has its
+sounds: moving to an item, picking one, and quitting.
 
 On touch screens, the web version has on-screen buttons beside the picture
 (under it, held upright, with a hint to turn the phone): a pad on the left
@@ -142,7 +145,8 @@ node --test --test-concurrency=1 tests/web/*.test.mjs   # needs Chrome (CHROME=p
 (Each game page renders in software, so the files go one at a time: side
 by side, a busy machine can make the timing-sensitive ones fail. The tests
 shorten the waits for the other player with `FB_NET_STALL` and
-`FB_NET_AWAY`, in seconds, passed as `?env=FB_NET_STALL=3,FB_NET_AWAY=20`.)
+`FB_NET_AWAY`, in seconds, passed as `?env=FB_NET_STALL=3,FB_NET_AWAY=20`,
+and skip the splash screen with `FB_SPLASH=0`: its length, in frames.)
 
 ### In the browser
 
@@ -183,8 +187,9 @@ secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 |---|---|
 | `game/` | the game: `src/` (logic, drawing, menus, data loading, key bindings), `platform/` (video, sound, entry point on SDL3), `include/` |
 | `host/` | frame scheduler, virtual clock, SDL window and input, audio mixer, files; `third_party/stb_vorbis.c` (Ogg) |
-| `data/` | the game data: `*.png` pictures, `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `sound_n.ogg` |
+| `data/` | the game data: `*.png` pictures, `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `sound_n.ogg` (9 and 10: the menu's, from `tools/menu_sounds.py`) |
 | `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
 | `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, the app's service worker (`sw.js`), manifest and icons (`icons/`, from `data/menu.png`'s logo), `stage.mjs` (the site's files) and `deploy.sh` (Cloudflare) |
+| `tools/` | `menu_sounds.py`: makes the menu's sounds (`data/sound_9.ogg`, `sound_10.ogg`) from scratch |
 | `server/` | the Cloudflare Worker for online play: `worker.js` (routes), `room.js` (a room, one Durable Object each, and its messages), `protocol.js`, `test/` |
 | `tests/` | the unit tests (`test_*.c`, list in `tests.h`); `web/`: the web version's tests in headless Chrome (`online`, `touch`, `app`; `browser.mjs` drives it, `menu.mjs` works the game's menu, `wrangler.mjs` runs the room server) |

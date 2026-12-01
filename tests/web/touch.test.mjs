@@ -9,7 +9,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 
 import { sleep } from "./browser.mjs";
-import { ROOM, createRoom, line, roomLine, toOnline } from "./menu.mjs";
+import { ROOM, createRoom, line, toOnline } from "./menu.mjs";
 import { startSite } from "./site.mjs";
 
 let site, browser, base;
@@ -25,7 +25,8 @@ const KEY = { RIGHT: 79, LEFT: 80, DOWN: 81, UP: 82, SPACE: 44, ESCAPE: 41 };
 const PHONE_LANDSCAPE = { width: 844, height: 390 }, PHONE_PORTRAIT = { width: 390, height: 844 };
 const TABLET_LANDSCAPE = { width: 1180, height: 820 };
 
-async function openGame(mobile, query = "?autostart") {
+/* (FB_SPLASH=0: straight to the menu, without the splash screen) */
+async function openGame(mobile, query = "?autostart&env=FB_SPLASH=0") {
     const page = await browser.newPage(`${base}/${query}`, { mobile });
     if (query.includes("autostart")) {
         await page.waitFor("document.body.classList.contains('playing')", 30_000, "the game to start");
@@ -148,7 +149,7 @@ test("the menu works by the on-screen buttons: the pad moves, fire picks", { tim
 });
 
 test("the cross quits from the menu, back to the start screen", { timeout: 90_000 }, async () => {
-    const page = await openGame(PHONE_LANDSCAPE, "");
+    const page = await openGame(PHONE_LANDSCAPE, "?env=FB_SPLASH=0");
     await page.waitFor("!document.getElementById('play').disabled", 30_000, "the Play button");
     const play = centre(await page.rect("#play"));
     await page.tap(play.x, play.y);
@@ -259,7 +260,7 @@ test("the room's code typed with the phone's keyboard; the link goes to the shar
     await host.waitFor("Module.fbNet.room && Module.fbNet.room.code", 10_000, "a room");
     const code = await host.eval("Module.fbNet.room.code");
     await host.eval(`window.shared = []; navigator.share = data => (window.shared.push(data), Promise.resolve());`);
-    await host.tapGame(...roomLine(ROOM.LINK));   /* PARTAGER LE LIEN */
+    await host.tapGame(...line(ROOM.LINK));   /* PARTAGER LE LIEN */
     await host.waitFor("window.shared.length", 5000, "the share sheet");
     const shared = await host.eval("window.shared[0]");
     assert.equal(shared.url, `${base}/?salle=${code}`);

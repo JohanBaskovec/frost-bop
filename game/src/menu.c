@@ -17,10 +17,15 @@
  *                 says when they are, and the host starts the game
  *                 (net.c, server/room.js)
  * Each screen is a list of lines (Page), built afresh each frame from the
- * state, which both the drawing and the input go by. */
+ * state, which both the drawing and the input go by. They're under a small
+ * logo; the big one is on the splash screen, shown for two seconds when the
+ * game starts.
+ * Sounds: moving to an item (by the mouse or the keys), picking one, and
+ * quitting. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "fb/keys.h"
@@ -28,8 +33,11 @@
 
 Session g_session = {.num_players = 1, .local_players = 2, .difficulty = 1 /* normal */, .sound_on = 1, .music_on = 1};
 
-static Surface *menu_bg;            /* menu.png */
-static const int16_t menu_sounds[] = {0};
+static Surface *splash_bg;          /* menu.png: the splash screen */
+static Surface *menu_bg;            /* menu.png with its logo half the size, at the top (logo_shrink) */
+/* sound_<id>.ogg: SND_MENU_* are their slots */
+static const int16_t menu_sounds[] = {4, 9, 10, 0};
+enum { SND_MENU_QUIT, SND_MENU_MOVE, SND_MENU_PICK };
 static const char *const difficulty_names[4] = {
     "NIVEAU : DEBUTANT", "NIVEAU : NORMAL", "NIVEAU : DIFFICILE", "NIVEAU : EXPERT",
 };
@@ -38,13 +46,15 @@ enum { BIG_PLAIN = 1, BIG_HIGHLIGHT = 43, CURSOR_FRAME = 0 };   /* menu font fra
 enum { CURSOR_DX = 6, CURSOR_DY = 18 };   /* where the cursor's frame is drawn, from the mouse */
 enum {
     MAX_LINES = 9,
-    LINES_TOP = 284, LINE_SPACING = 24,   /* line n is from LINES_TOP + n * LINE_SPACING (the mouse's over it) */
-    ROOM_TOP = 260, ROOM_SPACING = 22,    /* the room's screen: more lines, closer */
+    LINES_TOP = 132, LINE_SPACING = 28,   /* line n is from LINES_TOP + n * LINE_SPACING (the mouse's over it) */
+    LINES_ROW = (LINES_TOP - 16) / 16,    /* the lines (and their bob) are drawn from this row of 16-pixel cells down */
+    SMALL_LOGO_TOP = 12,                  /* the small logo's top */
     BASELINE = 20,                        /* a line's text, below its top */
-    LINES_ROW = 16,                       /* the lines are drawn from this row of 16-pixel cells down */
+    SPLASH_FRAMES = 120,                  /* the splash screen: 2 s (FB_SPLASH=frames changes it, for tests) */
+    QUIT_FRAMES = 24,                     /* quitting waits for its sound (sound_4: 0.36 s) */
     REPEAT_DELAY = 24, REPEAT_EVERY = 6,  /* frames: up or down held moves again after REPEAT_DELAY, then every REPEAT_EVERY */
     CODE_LENGTH = 5, COPIED_FRAMES = 120,
-    TEXT_HIGHLIGHT = 2, TEXT_DIM = 4,     /* big_text_draw flags, with TEXT_CENTRE */
+    TEXT_HIGHLIGHT = 2, TEXT_DIM = 4, TEXT_INFO = 8,   /* big_text_draw flags, with TEXT_CENTRE */
 };
 
 enum { SCREEN_MAIN, SCREEN_OPTIONS, SCREEN_SOLO, SCREEN_MULTI, SCREEN_LOCAL, SCREEN_ONLINE, SCREEN_JOIN, SCREEN_ROOM,
@@ -72,7 +82,6 @@ typedef struct {
 } Line;
 typedef struct {
     Line lines[MAX_LINES];
-    int top, spacing;
     bool typing;            /* the screen takes typed text (a password, a room code) */
 } Page;
 enum { SEL_NONE = -1, SEL_FIRST = -2 };
@@ -81,6 +90,7 @@ static struct {
     enum {
         START,
         LOADING,   /* its picture (two black frames) */
+        SPLASH,    /* the big logo, once, when the game starts */
         RUN,       /* a frame: act on the input, draw */
         LEAVE,     /* wait until everything is released, then play or quit */
     } phase;
@@ -99,6 +109,12 @@ static struct {
     uint8_t held;                /* up or down held... */
     int16_t held_frames;         /* ...this long */
     bool in_room;                /* SCREEN_ROOM: connected (its items shown) */
+    bool drawn;                  /* the whole background has been drawn (else the next frame draws it) */
+    bool splashed;               /* the splash screen has been shown */
+    int16_t splash_frames;       /* ...for this many frames so far */
+    int16_t quit_frames;         /* quitting: frames left for its sound */
+    int heard_sel, heard_screen; /* the selection and screen the last frame (moving to an item has a sound) */
+    bool heard_typing;
     int keys_player;             /* SCREEN_PLAYER_KEYS: whose */
     int binding;                 /* SCREEN_PLAYER_KEYS: the action (1 + its line's index) waiting for a key, or 0 */
     bool bind_ready;             /* ...once every key that was down has been let go */
@@ -136,8 +152,40 @@ static void glyph_draw_dim(int frame, int x, int y) {
     }
 }
 
+enum { INFO_TINT = 0xa8ff8a };   /* green, as the game's own texts */
+
+/* A glyph of text that can't be picked: its light fill green, the outline as it is. */
+static void glyph_draw_info(int frame, int x, int y) {
+    const SpriteSheet *sheet = g_big_font;
+    const Surface *src = sheet->surface;
+    if (!src || frame < 0 || frame >= sheet->frames) return;
+    const int16_t *r = sheet->rects[frame], *off = sheet->offsets[frame];
+    for (int sy = r[2]; sy < r[3]; sy++) {
+        int dy = y + off[1] + sy - r[2];
+        if (dy < 0 || dy >= g_back->h) continue;
+        for (int sx = r[0]; sx < r[1]; sx++) {
+            int dx = x + off[0] + sx - r[0];
+            if (dx < 0 || dx >= g_back->w) continue;
+            uint32_t p = src->pixels[sy * src->pitch + sx], *d = &g_back->pixels[dy * g_back->pitch + dx];
+            int opaque = 255 - (int)(p >> 24);
+            if (!opaque) continue;
+            int lum = (int)((p >> 16 & 255) * 30 + (p >> 8 & 255) * 59 + (p & 255) * 11) / 100;
+            int w = lum < 90 ? 0 : lum > 190 ? 255 : (lum - 90) * 255 / 100;   /* the fill, not the outline */
+            uint32_t out = 0;
+            for (int shift = 0; shift <= 16; shift += 8) {
+                int c = (int)(p >> shift & 255), t = (INFO_TINT >> shift & 255) * lum / 255;
+                c += (t - c) * w / 255;
+                int under = (int)(*d >> shift & 255);
+                out |= (uint32_t)(under + (c - under) * opaque / 255) << shift;
+            }
+            *d = out;
+        }
+    }
+}
+
 /* Text in the big menu font, 18 pixels per character; flags: TEXT_CENTRE,
- * TEXT_HIGHLIGHT (the highlighted glyphs), TEXT_DIM (greyed out). */
+ * TEXT_HIGHLIGHT (the highlighted glyphs), TEXT_DIM (greyed out: an item that can't be picked now),
+ * TEXT_INFO (green: text, not an item). */
 static void big_text_draw(const char *s, int x, int y, int flags) {
     int base = flags & TEXT_HIGHLIGHT && !(flags & TEXT_DIM) ? BIG_HIGHLIGHT : BIG_PLAIN;
     if (flags & TEXT_CENTRE) x -= (int)strlen(s) * 18 >> 1;
@@ -148,6 +196,7 @@ static void big_text_draw(const char *s, int x, int y, int flags) {
         int frame = g_big_glyphs[(int)ch] + base;
         if (frame == -1) continue;
         if (flags & TEXT_DIM) glyph_draw_dim(frame, x, y);
+        else if (flags & TEXT_INFO) glyph_draw_info(frame, x, y);
         else sprite_draw(g_big_font, frame, x, y, 0, SCREEN_W, true);
     }
 }
@@ -167,19 +216,70 @@ static void line_draw(const Page *p, int index) {
         a += 16;
         *phase = (int16_t)(a > 359 ? 0 : a);
     }
-    int flags = TEXT_CENTRE | (selected ? TEXT_HIGHLIGHT : 0) | (line->kind == LINE_OFF ? TEXT_DIM : 0);
-    big_text_draw(line->text, SCREEN_W / 2 + 8, p->top + index * p->spacing + BASELINE + dy, flags);
+    int flags = TEXT_CENTRE | (selected ? TEXT_HIGHLIGHT : 0) | (line->kind == LINE_OFF ? TEXT_DIM : 0) |
+                (line->kind == LINE_INFO ? TEXT_INFO : 0);
+    big_text_draw(line->text, SCREEN_W / 2 + 8, LINES_TOP + index * LINE_SPACING + BASELINE + dy, flags);
 }
 
-/* Redraw the dirty cells from the menu's picture, counting the dirty counters down. */
-static void redraw_dirty(void) {
+/* The menu's background: menu.png's logo half the size, at the top, so
+ * that the lines have room. The picture is a gradient, from top to bottom
+ * (its left column), and the logo: what differs from it. Each 2 x 2 pixels of
+ * the logo make one, blended with the gradient where they're the logo's edge. */
+static Surface *logo_shrink(const Surface *bg) {
+    enum { NEAR = 12,                /* the three colours' differences: up to NEAR, the gradient */
+           FAINT = 8, EDGE = 24 };   /* the largest colour's: up to FAINT, the gradient; from EDGE, the logo */
+    Surface *s = surface_create(bg->w, bg->h);
+    int l = bg->w, t = bg->h, r = 0, b = 0;   /* the logo's bounds */
+    for (int y = 0; y < bg->h; y++) {
+        const uint32_t *row = &bg->pixels[y * bg->pitch];
+        for (int x = 0; x < bg->w; x++) {
+            s->pixels[y * s->pitch + x] = row[0] & 0xffffff;
+            int d = 0;
+            for (int shift = 0; shift <= 16; shift += 8) d += abs((int)(row[x] >> shift & 255) - (int)(row[0] >> shift & 255));
+            if (d <= NEAR) continue;
+            if (x < l) l = x;
+            if (x >= r) r = x + 1;
+            if (y < t) t = y;
+            if (y >= b) b = y + 1;
+        }
+    }
+    int left = (l + r) / 2 - (r - l) / 4;   /* (where the middle was) */
+    for (int sy = t; sy + 1 < b; sy += 2)
+        for (int sx = l; sx + 1 < r; sx += 2) {
+            int x = left + (sx - l) / 2, y = SMALL_LOGO_TOP + (sy - t) / 2;
+            if (x < 0 || x >= s->w || y < 0 || y >= s->h) continue;
+            int sum[3] = {0, 0, 0}, weight = 0;   /* the logo's colour (times its weight, 0 .. 255 per pixel) */
+            for (int k = 0; k < 4; k++) {
+                const uint32_t *row = &bg->pixels[(sy + k / 2) * bg->pitch];
+                uint32_t p = row[sx + k % 2];
+                int d = 0;
+                for (int c = 0; c < 3; c++) {
+                    int diff = abs((int)(p >> c * 8 & 255) - (int)(row[0] >> c * 8 & 255));
+                    if (diff > d) d = diff;
+                }
+                int w = d <= FAINT ? 0 : d >= EDGE ? 255 : (d - FAINT) * 255 / (EDGE - FAINT);
+                for (int c = 0; c < 3; c++) sum[c] += (int)(p >> c * 8 & 255) * w;
+                weight += w;
+            }
+            uint32_t *d = &s->pixels[y * s->pitch + x], out = 0;
+            for (int c = 0; c < 3; c++) {
+                int under = (int)(*d >> c * 8 & 255);
+                out |= (uint32_t)((sum[c] + under * (4 * 255 - weight)) / (4 * 255)) << c * 8;
+            }
+            *d = out;
+        }
+    return s;
+}
+
+/* Redraw the dirty cells from the background, counting the dirty counters down. */
+static void redraw_dirty(Surface *bg) {
     for (int row = 0; row < DIRTY_H; row++)
         for (int col = 0; col < DIRTY_W; col++) {
             int16_t *d = &g_world.dirty[row * DIRTY_W + col];
             if (!*d) continue;
             (*d)--;
             int x = col * 16, y = row * 16;
-            gfx_blit(menu_bg, x, y, 16, 16, x, y, false);
+            gfx_blit(bg, x, y, 16, 16, x, y, false);
         }
 }
 
@@ -192,11 +292,12 @@ static void text_entry(bool on) {
 
 static void page_draw(const Page *p) {
     text_entry(p->typing);
-    for (int row = LINES_ROW; row < DIRTY_H; row++)
+    for (int row = menu.drawn ? LINES_ROW : 0; row < DIRTY_H; row++)
         for (int col = 0; col < DIRTY_W; col++) dirty_mark(col, row, 2);
+    menu.drawn = true;
     /* the cursor's whole picture (40 x 30, from above and left of the mouse), for this frame and the next two */
     sprite_mark_dirty(g_big_font, CURSOR_FRAME, g_ui.mouse_x + CURSOR_DX, g_ui.mouse_y + CURSOR_DY, 3);
-    redraw_dirty();
+    redraw_dirty(menu_bg);
     for (int i = 0; i < MAX_LINES; i++)
         if (p->lines[i].kind != LINE_EMPTY) line_draw(p, i);
     sprite_draw(g_big_font, CURSOR_FRAME, g_ui.mouse_x + CURSOR_DX, g_ui.mouse_y + CURSOR_DY, 0, SCREEN_W, true);
@@ -280,8 +381,6 @@ static const char *net_message(int why) {
 /* The room: the host's items and the guest's "ready" are in the same places (the guest
  * has no password or link to give). */
 static void room_page(Page *p) {
-    p->top = ROOM_TOP;
-    p->spacing = ROOM_SPACING;
     item(p, 8, DO_BACK, "RETOUR");
     if (net_state() != NET_WAITING) {
         info(p, 0, "CONNEXION...");
@@ -305,7 +404,7 @@ static void room_page(Page *p) {
 }
 
 static Page page_build(void) {
-    Page p = {.top = LINES_TOP, .spacing = LINE_SPACING};
+    Page p = {0};
     if (menu.typing) {
         p.typing = true;
         info(&p, 0, "MOT DE PASSE");
@@ -333,8 +432,6 @@ static Page page_build(void) {
         item(&p, MAX_PLAYERS + 1, DO_BACK, "RETOUR");
         break;
     case SCREEN_PLAYER_KEYS:
-        p.top = ROOM_TOP;
-        p.spacing = ROOM_SPACING;
         put(&p, 0, LINE_INFO, DO_NOTHING, "JOUEUR %d", menu.keys_player + 1);
         for (int i = 0; i < KEY_ACTIONS; i++)
             put(&p, 1 + i, LINE_ITEM, DO_BIND + i, "%s : %s", key_action_names[i],
@@ -396,9 +493,9 @@ static int next_selectable(const Page *p, int from, int dir) {
     return from;
 }
 
-static int line_at(const Page *p, int y) {
-    if (y < p->top) return SEL_NONE;
-    int i = (y - p->top) / p->spacing;
+static int line_at(int y) {
+    if (y < LINES_TOP) return SEL_NONE;
+    int i = (y - LINES_TOP) / LINE_SPACING;
     return i < MAX_LINES ? i : SEL_NONE;
 }
 
@@ -414,7 +511,17 @@ static void go(int screen, int sel) {
     memset(menu.wobble, 0, sizeof menu.wobble);
 }
 
+/* Quit the game, once its sound has played. */
+static void quit(void) {
+    g_session.quit = 1;
+    if (!g_session.sound_on) return;
+    music_stop();
+    sound_play(SND_MENU_QUIT, false);
+    menu.quit_frames = QUIT_FRAMES;
+}
+
 static void back(void) {
+    if (menu.screen != SCREEN_MAIN || menu.typing) sound_play(SND_MENU_PICK, false);
     if (menu.typing) {   /* back to the screen, on its password item */
         menu.typing = false;
         menu.sel = menu.screen == SCREEN_ROOM ? 1 : menu.screen == SCREEN_LOCAL ? 3 : 2;
@@ -422,7 +529,7 @@ static void back(void) {
         return;
     }
     switch (menu.screen) {
-    case SCREEN_MAIN: g_session.quit = 1; break;
+    case SCREEN_MAIN: quit(); break;
     case SCREEN_OPTIONS: go(SCREEN_MAIN, 2); break;
     case SCREEN_KEYS: go(SCREEN_OPTIONS, 2); break;
     case SCREEN_PLAYER_KEYS: go(SCREEN_KEYS, menu.keys_player); break;
@@ -446,14 +553,16 @@ static int cycle(int value, int dir, int n) { return (value + dir + n) % n; }
 
 /* Pick `action`; `dir`: -1 for the previous setting (left), else +1. */
 static void act(int action, int dir) {
+    if (action != DO_QUIT && action != DO_BACK) sound_play(SND_MENU_PICK, false);   /* (back() has its own) */
     switch (action) {
     case DO_SOLO: go(SCREEN_SOLO, SEL_FIRST); break;
     case DO_MULTI: go(SCREEN_MULTI, SEL_FIRST); break;
     case DO_OPTIONS: go(SCREEN_OPTIONS, SEL_FIRST); break;
-    case DO_QUIT: g_session.quit = 1; break;
+    case DO_QUIT: quit(); break;
     case DO_SOUND:
         if (g_session.sound_on) sound_stop_all();
         g_session.sound_on = !g_session.sound_on;
+        sound_play(SND_MENU_PICK, false);   /* (turned on) */
         break;
     case DO_MUSIC:
         if (g_session.music_on) music_stop();
@@ -527,6 +636,7 @@ static void bind_input(void) {
         menu.bind_ready = key == KEY_NONE;
     } else if (key != KEY_NONE) {
         input_set_key(menu.keys_player, key_actions[menu.binding - 1], key);
+        sound_play(SND_MENU_PICK, false);
         if (!controls_save()) fprintf(stderr, "fb: couldn't save the keys (controls.json)\n");
         menu.binding = 0;
     }
@@ -568,6 +678,7 @@ static void type_char(uint8_t ch) {
         if (!code) {
             password_enter();
         } else if (len == CODE_LENGTH) {
+            sound_play(SND_MENU_PICK, false);
             net_join(menu.code);
             go(SCREEN_ROOM, SEL_FIRST);
         }
@@ -608,11 +719,11 @@ static void menu_input(void) {
     if (g_ui.mouse_x != menu.mouse_x || g_ui.mouse_y != menu.mouse_y) {   /* the mouse moved: it selects */
         menu.mouse_x = g_ui.mouse_x;
         menu.mouse_y = g_ui.mouse_y;
-        int over = line_at(&p, g_ui.mouse_y);
+        int over = line_at(g_ui.mouse_y);
         menu.sel = selectable(&p, over) ? over : SEL_NONE;
     }
     if (g_ui.mouse_left && !menu.clicked) {
-        int over = line_at(&p, g_ui.mouse_y);
+        int over = line_at(g_ui.mouse_y);
         if (selectable(&p, over)) {
             menu.sel = over;
             if (p.lines[over].kind == LINE_ITEM) act(p.lines[over].action, 1);
@@ -648,6 +759,7 @@ static void room_watch(void) {
     if (net_state() == NET_WAITING && !menu.in_room) {
         menu.in_room = true;
         if (!menu.typing) menu.sel = SEL_FIRST;
+        menu.heard_screen = -1;   /* (that's not the player moving: no sound) */
     }
     if (net_state() == NET_READY) menu.done = true;
     if (net_state() == NET_ENDED) {
@@ -659,8 +771,9 @@ static void room_watch(void) {
 static void menu_load(void) {
     g_big_font->surface = picture_load(g_big_font->name);
     music_play("menu");
-    for (int row = 0; row < DIRTY_H; row++)
-        for (int col = 0; col < DIRTY_W; col++) dirty_mark(col, row, 2);
+    menu.drawn = false;
+    menu.quit_frames = 0;
+    menu.heard_screen = -1;   /* (no sound for the first selection) */
     menu.clicked = false;
     menu.done = false;
     g_session.quit = 0;
@@ -681,6 +794,39 @@ static void menu_load(void) {
     }
 }
 
+/* Moving to another item, on the same screen, has a sound. */
+static void move_sound(void) {
+    if (menu.sel >= 0 && menu.sel != menu.heard_sel && menu.screen == menu.heard_screen && menu.typing == menu.heard_typing)
+        sound_play(SND_MENU_MOVE, false);
+    menu.heard_sel = menu.sel;
+    menu.heard_screen = menu.screen;
+    menu.heard_typing = menu.typing;
+}
+
+/* The splash screen: menu.png, its big logo. Typed text and clicks meanwhile don't count. */
+static Step splash(void) {
+    static int length = -1;
+    if (length < 0) {
+        const char *s = getenv("FB_SPLASH");
+        length = s ? atoi(s) : SPLASH_FRAMES;
+    }
+    pump_messages();
+    g_ui.typed_char = 0;
+    if (menu.splash_frames >= length) {
+        menu.splashed = true;
+        menu.last_in = input_read(0);
+        menu.clicked = g_ui.mouse_left;
+        menu.mouse_x = g_ui.mouse_x;
+        menu.mouse_y = g_ui.mouse_y;
+        menu.drawn = false;
+        return STEP_DONE;
+    }
+    menu.splash_frames++;
+    gfx_blit(splash_bg, 0, 0, SCREEN_W, SCREEN_H, 0, 0, false);
+    gfx_flip();
+    return STEP_WAIT;
+}
+
 /* The menu, one frame at a time; done when g_session.quit is 0 (play) or 1 (quit).
  * Waiting for keys to be released takes whole frames, without flipping. */
 Step menu_step(void) {
@@ -691,8 +837,13 @@ Step menu_step(void) {
             menu.phase = LOADING;
             break;
         case LOADING:
-            if (screen_picture_load(&menu.load, "menu.png", &menu_bg) == STEP_WAIT) return STEP_WAIT;
+            if (screen_picture_load(&menu.load, "menu.png", &splash_bg) == STEP_WAIT) return STEP_WAIT;
+            menu_bg = logo_shrink(splash_bg);
             menu_load();
+            menu.phase = menu.splashed ? RUN : SPLASH;
+            break;
+        case SPLASH:
+            if (splash() == STEP_WAIT) return STEP_WAIT;
             menu.phase = RUN;
             break;
         case RUN: {
@@ -705,12 +856,14 @@ Step menu_step(void) {
             }
             Page p = page_build();
             if (menu.sel == SEL_FIRST) menu.sel = next_selectable(&p, -1, 1);
+            move_sound();
             page_draw(&p);
             return STEP_WAIT;
         }
         case LEAVE:
             pump_messages();
-            if (input_read(0) | g_ui.mouse_left) return STEP_WAIT;
+            if (menu.quit_frames > 0) menu.quit_frames--;
+            if (input_read(0) | g_ui.mouse_left || menu.quit_frames) return STEP_WAIT;
             g_ui.typed_char = 0;
             if (menu.done && menu.screen == SCREEN_ROOM && net_state() != NET_READY) {   /* the room failed meanwhile */
                 menu.done = false;
@@ -722,6 +875,7 @@ Step menu_step(void) {
             text_entry(false);
             music_stop();
             g_big_font->surface = surface_release(g_big_font->surface);
+            splash_bg = surface_release(splash_bg);
             menu_bg = surface_release(menu_bg);
             sound_free_all();
             menu.phase = START;
