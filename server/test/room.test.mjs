@@ -435,11 +435,12 @@ test("a player leaving a started game: the others are told who, and the room goe
 test("a guest leaving before the start: those after move up", async () => {
     const { host, room } = await createRoom();
     host.send(JSON.stringify({ t: "settings", level: 0, difficulty: 1, size: 3 }));
-    const a = new Player(`/api/salle/${room.code}`), b = new Player(`/api/salle/${room.code}`);
-    await host.next(m => m.t === "players" && m.players.length === 3, "three players");
-    const second = (await b.next(m => m.t === "players" && m.players.length === 3, "three")).you;
+    const a = new Player(`/api/salle/${room.code}`);
+    await a.type("room");   /* (in first) */
+    const b = new Player(`/api/salle/${room.code}`);
+    assert.equal((await b.next(m => m.t === "players" && m.players.length === 3, "three")).you, 2);
     await a.close();
-    assert.equal((await b.next(m => m.t === "players" && m.players.length === 2, "two")).you, second - 1);
+    assert.equal((await b.next(m => m.t === "players" && m.players.length === 2, "two")).you, 1);
     host.close();
     await b.close();
 });
