@@ -285,6 +285,8 @@ static void shield_hum(Round *r) {
 static void players_update(Round *r) {
     for (int p = 0; p < r->num_players; p++) {
         Player *pl = &g_world.players[p];
+        if (pl->label_timer) pl->label_timer--;
+        if (pl->freeze_timer) pl->freeze_timer--;
         if (pl->bonus_timer && --pl->bonus_timer == 0) {
             pl->shot_kind = SHOT_HARPOON;
             pl->laser = 0;
@@ -322,6 +324,7 @@ static void frame_draw(Round *r) {
     }
     if (out == r->num_players) r->end = END_GAME_OVER;
     draw_sparkles_and_popups();
+    draw_bonus_hud(r->num_players);
     if (r->cleared && ++r->cleared > CLEARED_FRAMES) r->end = END_LEVEL_DONE;
     draw_hud(r->num_players, r->level);
     if (r->curtain) {   /* the black curtain opening from the middle */
@@ -356,6 +359,7 @@ static void frame_run(Round *r) {
     sparkles_mark();
     ufo_update(r);
     pops_mark();   /* (after everything that can split a ball) */
+    bonus_hud_mark(r->num_players);
     frame_draw(r);
 }
 
@@ -377,7 +381,7 @@ static Step level_load(Round *r) {
     g_map.attrs = g_tileset.attrs;
     for (int i = 0; i < (int)(sizeof g_map.tile_table / sizeof *g_map.tile_table); i++) g_map.tile_table[i] = i;
 
-    SpriteSheet *sheets[] = { g_players_sheet, g_bobbles, g_freeze_sheet, g_hat_sheet, g_font, g_explode };
+    SpriteSheet *sheets[] = { g_players_sheet, g_bobbles, g_freeze_sheet, g_hat_sheet, g_font, g_explode, g_bonus_hud };
     for (size_t i = 0; i < sizeof sheets / sizeof *sheets; i++) sheets[i]->surface = picture_load(sheets[i]->name);
     if (r->num_players > 2) hats_load();
     return STEP_DONE;
@@ -385,7 +389,7 @@ static Step level_load(Round *r) {
 
 static void level_unload(void) {
     hats_free();
-    SpriteSheet *sheets[] = { g_explode, g_font, g_hat_sheet, g_freeze_sheet, g_bobbles, g_players_sheet };
+    SpriteSheet *sheets[] = { g_bonus_hud, g_explode, g_font, g_hat_sheet, g_freeze_sheet, g_bobbles, g_players_sheet };
     for (size_t i = 0; i < sizeof sheets / sizeof *sheets; i++) sheets[i]->surface = surface_release(sheets[i]->surface);
     g_map.file = map_free(g_map.file);
     g_map.tiles = surface_release(g_map.tiles);
@@ -400,6 +404,7 @@ static void level_start(Round *r) {
         pl->dir = 1;
         pl->sparkle_period = SPARKLE_PERIOD_MAX;
         pl->dying = 0;
+        pl->freeze_timer = 0;
     }
     r->no_ufo = lv->no_ufo;
     for (int i = 0; i < MAX_BALLS; i++) g_world.balls[i].type = -1;

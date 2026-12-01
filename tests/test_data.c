@@ -116,7 +116,7 @@ void shipped_files_are_all_there(void) {
     use_real_data();
     CHECK(data_init());
     char path[256];
-    SpriteSheet *sheets[] = {g_players_sheet, g_bobbles, g_freeze_sheet, g_hat_sheet, g_font, g_big_font, g_explode};
+    SpriteSheet *sheets[] = {g_players_sheet, g_bobbles, g_freeze_sheet, g_hat_sheet, g_font, g_big_font, g_explode, g_bonus_hud};
     for (size_t i = 0; i < sizeof sheets / sizeof *sheets; i++) {
         data_path(path, sizeof path, sheets[i]->name, NULL);
         if (!exists(path)) t_fail(__FILE__, __LINE__, "sprite sheet %s is missing", path);
@@ -476,7 +476,7 @@ void sprites_wrong_grid_size(void) {
 void sprites_frame_out_of_range(void) {
     broken_data("sprites.json", "\"ball_frames\": [[6,", "\"ball_frames\": [[99999,");
     CHECK_DATA_ERROR("'ball_frames' must be a whole number from 0 to");
-    CHECK_HAS(stub_last_message, "sprites.json, line 483:");
+    CHECK_HAS(stub_last_message, "sprites.json, line 500:");
 }
 
 void sprites_frame_with_a_size(void) {

@@ -63,7 +63,14 @@ typedef struct {
     float fall_y, fall_vy;
     uint8_t fire_latch;     /* fire held since the last shot */
     int32_t hit;            /* touched by a ball */
+    /* only shown (game_state_hash leaves them out) */
+    int16_t label;          /* the bonus last picked up (BONUS_SHIELD..BONUS_SPLIT): over the head... */
+    int16_t label_timer;    /* ...for this many more frames (LABEL_FRAMES) */
+    int16_t bonus_frames;   /* bonus_timer when the weapon was picked up: the HUD's clock */
+    int16_t shield_frames;  /* the same for the shield bonus; 0: the shield after a start or a life lost */
+    int16_t freeze_timer;   /* frames until the balls this player froze thaw (0: someone else froze them since) */
 } Player;
+enum { LABEL_FRAMES = 90 };
 enum {
     PLAYER_STAND = 0x01, PLAYER_WALK = 0x02, PLAYER_STOP = 0x04, PLAYER_FALL = 0x08, PLAYER_CLIMB = 0x10,
     PLAYER_LAND = 0x20, PLAYER_TURN = 0x40, PLAYER_SHOOT = 0x80, PLAYER_SHOOT_LASER = 0x100, PLAYER_DYING = 0x200,
@@ -230,6 +237,7 @@ extern SpriteSheet *g_hat_sheet;       /* hat.png: player 2's hat, HUD heads */
 extern SpriteSheet *g_font;            /* gamefont.png */
 extern SpriteSheet *g_big_font;        /* menufont.png */
 extern SpriteSheet *g_explode;         /* explode.png: where balls split, per size a burst and a ring */
+extern SpriteSheet *g_bonus_hud;       /* bonus_hud.png: the bonuses' badges (BONUS_SHIELD..BONUS_SPLIT) and names (6 + that) */
 extern const int16_t *g_font_frames, *g_big_glyphs;
 #define FONT_FRAME(ch) g_font_frames[ch]   /* -1: no glyph */
 
@@ -347,6 +355,8 @@ void gfx_blit(Surface *s, int sx, int sy, int w, int h, int dx, int dy, bool tra
 void sprite_draw(const SpriteSheet *sheet, int frame, int x, int y, int clip_left, int clip_right, bool transparent);
 void sprite_draw_clipped(const SpriteSheet *sheet, int frame, int x, int y, int clip_left, int clip_right, int clip_top,
                          int clip_bottom, bool transparent);
+/* A frame `opacity` (0..255), darker clockwise from 12 o'clock `wipe` (0..1) of the way round (surface_blit_shaded). */
+void sprite_draw_shaded(const SpriteSheet *sheet, int frame, int x, int y, int opacity, double wipe);
 void text_draw(const char *s, int x, int y, int flags);
 /* Mark the cells a frame drawn at (x, y) covers dirty for `frames` frames. */
 void sprite_mark_dirty(const SpriteSheet *sheet, int frame, int x, int y, int frames);
@@ -424,6 +434,8 @@ void draw_player(Player *pl, int p);
 void draw_pops(void);                     /* and moves them on */
 void draw_sparkles_and_popups(void);
 void draw_hud(int num_players, int level);
+void bonus_hud_mark(int num_players);   /* the cells under the bonuses' names and badges (before drawing) */
+void draw_bonus_hud(int num_players);   /* the names over the heads, and the badges at the bottom */
 void hats_load(void);   /* players 3 and 4's hats, from g_hat_sheet's (once it's loaded) */
 void hats_free(void);
 

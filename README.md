@@ -41,6 +41,14 @@ goes back (and quits from the main screen). Lines in green are only text
 for now (COMMENCER until the other player is ready). The menu has its
 sounds: moving to an item, picking one, and quitting.
 
+In a game, picking up a bonus shows its badge and name over the player's
+head for a moment (BOUCLIER, GRAPPIN, DOUBLE TIR, GELEE, LASER, DIVISION).
+The bottom of the screen has a quarter per player (in the order of the
+scores at the top: 1, 3, 4, 2), with a badge for each bonus they have:
+the shield, the grapple, the double shot or the laser, and the freeze
+(the player's who picked it up). Each badge grows darker clockwise, like
+a clock, as its time runs out.
+
 On touch screens, the web version has on-screen buttons beside the picture
 (under it, held upright, with a hint to turn the phone): a pad on the left
 (slide between arrows; the diagonals press two), a fire button on the
@@ -189,9 +197,9 @@ secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 |---|---|
 | `game/` | the game: `src/` (logic, drawing, menus, data loading, key bindings), `platform/` (video, sound, entry point on SDL3), `include/` |
 | `host/` | frame scheduler, virtual clock, SDL window and input, audio mixer, files; `third_party/stb_vorbis.c` (Ogg) |
-| `data/` | the game data: `*.png` pictures (the menu's: `menu_bg.png`, the background, and `logo.png`, drawn on it big on the splash screen, half the size on the menu), `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `sound_n.ogg` (9 and 10: the menu's, from `tools/menu_sounds.py`) |
+| `data/` | the game data: `*.png` pictures (the menu's: `menu_bg.png`, the background, and `logo.png`, drawn on it big on the splash screen, half the size on the menu), `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `bonus_hud.png` (the bonuses' badges and names, from `tools/bonus_icons.py`), `sound_n.ogg` (9 and 10: the menu's, from `tools/menu_sounds.py`) |
 | `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
 | `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, the app's service worker (`sw.js`), manifest and icons (`icons/`, from `data/logo.png`), `stage.mjs` (the site's files) and `deploy.sh` (Cloudflare) |
-| `tools/` | `menu_sounds.py`: makes the menu's sounds (`data/sound_9.ogg`, `sound_10.ogg`) from scratch |
+| `tools/` | `menu_sounds.py`: makes the menu's sounds (`data/sound_9.ogg`, `sound_10.ogg`) from scratch; `bonus_icons.py`: draws `data/bonus_hud.png` (needs Pillow) |
 | `server/` | the Cloudflare Worker for online play: `worker.js` (routes), `room.js` (a room, one Durable Object each, and its messages), `protocol.js`, `test/` |
 | `tests/` | the unit tests (`test_*.c`, list in `tests.h`); `web/`: the web version's tests in headless Chrome (`online`, `touch`, `app`; `browser.mjs` drives it, `menu.mjs` works the game's menu, `wrangler.mjs` runs the room server) |

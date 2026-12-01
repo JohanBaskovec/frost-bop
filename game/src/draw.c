@@ -55,6 +55,83 @@ static const struct {
     {399, 491, 431, true, 24, 32},
 };
 
+/* The bonuses (bonus_hud.png). The one a player picks up shows over their
+ * head, its badge and name, rising and fading; the bottom of the screen has
+ * a quarter per player (in the HUD's order: 1, 3, 4, 2), with a badge for
+ * each bonus they have, darker clockwise as its time runs out. */
+enum {
+    FRAME_BADGE = 0,          /* + BONUS_SHIELD..BONUS_SPLIT */
+    FRAME_NAME = 6,           /* + the same */
+    LABEL_RISE = 22,          /* pixels it rises */
+    LABEL_FADE = 45,          /* its last frames, fading */
+    LABEL_TOP = 72,           /* the badge's middle goes no higher (the HUD) */
+    HEAD_H = 66,              /* the player's sprite, above their feet */
+    BADGES_Y = 464,           /* the badges' middle at the bottom */
+    BADGE_STEP = 24,
+    MAX_BADGES = 4,           /* at once: shield, grapple, double shot, freeze (the laser goes instead of the two) */
+};
+static const int8_t quarter[MAX_PLAYERS] = {0, 3, 1, 2};
+
+/* The middle of the badge over the player's head, false if there's none. */
+static bool label_at(const Player *pl, int *x, int *y) {
+    if (!pl->label_timer || pl->dying || pl->dead) return false;
+    int t = LABEL_FRAMES - pl->label_timer, left = LABEL_FRAMES - t;   /* frames shown, frames to go */
+    int rise = LABEL_RISE - LABEL_RISE * left * left / (LABEL_FRAMES * LABEL_FRAMES);   /* fast, then slower */
+    *x = pl->x < 32 ? 32 : pl->x > SCREEN_W - 32 ? SCREEN_W - 32 : pl->x;
+    *y = pl->y - HEAD_H - 22 - rise;
+    if (*y < LABEL_TOP) *y = LABEL_TOP;
+    return true;
+}
+
+/* A player's badges at the bottom: bonuses and how much of their time is gone (0..1). */
+static int badges_of(const Player *pl, int16_t *bonus, double *gone) {
+    int n = 0;
+    double weapon = pl->bonus_frames > 0 ? 1.0 - (double)pl->bonus_timer / pl->bonus_frames : 0.0;
+    if (pl->shield && pl->shield_frames) bonus[n] = BONUS_SHIELD, gone[n++] = 1.0 - (double)pl->shield / pl->shield_frames;
+    if (pl->laser) {
+        bonus[n] = BONUS_LASER, gone[n++] = weapon;
+    } else {
+        if (pl->shot_kind == SHOT_GRAPPLE) bonus[n] = BONUS_GRAPPLE, gone[n++] = weapon;
+        if (pl->max_shots == 2) bonus[n] = BONUS_DOUBLE_SHOT, gone[n++] = weapon;
+    }
+    if (pl->freeze_timer) bonus[n] = BONUS_FREEZE, gone[n++] = 1.0 - (double)pl->freeze_timer / FREEZE_FRAMES;
+    return n;
+}
+
+void bonus_hud_mark(int num_players) {
+    for (int p = 0; p < num_players; p++) {
+        const Player *pl = &g_world.players[p];
+        int x, y;
+        if (label_at(pl, &x, &y)) dirty_mark_area(0, 0, (x - 32) >> 4, ((x + 31) >> 4) + 1, (y - 10) >> 4, ((y + 21) >> 4) + 1, 2);
+        int16_t bonus[MAX_BADGES];
+        double gone[MAX_BADGES];
+        if (badges_of(pl, bonus, gone)) {
+            int col = quarter[p] * DIRTY_W / MAX_PLAYERS;
+            dirty_mark_area(0, 0, col, col + DIRTY_W / MAX_PLAYERS, (BADGES_Y - 10) >> 4, ((BADGES_Y + 9) >> 4) + 1, 2);
+        }
+    }
+}
+
+void draw_bonus_hud(int num_players) {
+    for (int p = 0; p < num_players; p++) {
+        const Player *pl = &g_world.players[p];
+        int16_t bonus[MAX_BADGES];
+        double gone[MAX_BADGES];
+        int n = badges_of(pl, bonus, gone);
+        int x = quarter[p] * SCREEN_W / MAX_PLAYERS + SCREEN_W / MAX_PLAYERS / 2 - (n - 1) * BADGE_STEP / 2;
+        for (int i = 0; i < n; i++) sprite_draw_shaded(g_bonus_hud, FRAME_BADGE + bonus[i], x + i * BADGE_STEP, BADGES_Y, 255, gone[i]);
+    }
+    for (int p = 0; p < num_players; p++) {   /* over the badges, if a player stands there */
+        const Player *pl = &g_world.players[p];
+        int x, y;
+        if (!label_at(pl, &x, &y)) continue;
+        int t = LABEL_FRAMES - pl->label_timer;
+        int opacity = t < 6 ? 255 * (t + 1) / 6 : pl->label_timer < LABEL_FADE ? 255 * pl->label_timer / LABEL_FADE : 255;
+        sprite_draw_shaded(g_bonus_hud, FRAME_BADGE + pl->label, x, y, opacity, 0);
+        sprite_draw_shaded(g_bonus_hud, FRAME_NAME + pl->label, x, y + 11, opacity, 0);
+    }
+}
+
 /* Players 3 and 4's hats: player 2's (green), another colour. */
 static Surface *hat_tints[MAX_PLAYERS - 2];
 static const float hat_hues[MAX_PLAYERS - 2] = {0.0f, 215.0f};   /* red, blue */

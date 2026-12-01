@@ -1,5 +1,6 @@
 
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,6 +87,38 @@ void surface_blit(Surface *d, int x, int y, const Surface *s, int l, int t, int 
         } else {
             memmove(dst, src, (size_t)w * sizeof *dst);
             for (int i = 0; i < w; i++) dst[i] &= 0xffffff;   /* drawn: no longer see-through */
+        }
+    }
+    modified(d);
+}
+
+/* A keyed blit with two effects: everything `opacity` (0 not drawn .. 255
+ * as usual), and the part of a clock face around the rectangle's middle,
+ * clockwise from 12 to `wipe` of the way round (0 .. 1), darker. */
+void surface_blit_shaded(Surface *d, int x, int y, const Surface *s, int l, int t, int r, int b, int opacity, double wipe) {
+    double cx = (l + r) / 2.0, cy = (t + b) / 2.0;
+    int sx = l, sy = t, w = r - l, h = b - t;
+    if (opacity <= 0 || !clip(d, s, &x, &y, &sx, &sy, &w, &h)) return;
+    if (opacity > 255) opacity = 255;
+    for (int row = 0; row < h; row++) {
+        uint32_t *dst = d->pixels + (size_t)(y + row) * d->pitch + x;
+        const uint32_t *src = s->pixels + (size_t)(sy + row) * s->pitch + sx;
+        for (int i = 0; i < w; i++) {
+            uint32_t px = src[i], see_through = px >> 24;
+            if (see_through == 255) continue;
+            if (wipe > 0) {
+                double dx = sx + i + 0.5 - cx, dy = sy + row + 0.5 - cy;
+                double turn = atan2(dx, -dy) / (2 * M_PI);   /* clockwise from 12: -0.5 .. 0.5 */
+                if (turn < 0) turn += 1;
+                if (turn < wipe) {
+                    uint32_t dark = 0;
+                    for (int shift = 0; shift < 24; shift += 8) dark |= (px >> shift & 0xff) * 90 / 256 << shift;
+                    px = dark;
+                }
+            }
+            uint32_t alpha = (255 - see_through) * (uint32_t)opacity / 255;
+            if (alpha == 255) dst[i] = px & 0xffffff;
+            else if (alpha) dst[i] = blend(dst[i], (px & 0xffffff) | (255 - alpha) << 24);
         }
     }
     modified(d);

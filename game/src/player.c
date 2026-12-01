@@ -103,6 +103,9 @@ void player_spawn(Player *pl, int p, int kind, int num_players) {
     pl->active_shots = 0;
     pl->max_shots = 1;
     pl->shield = SPAWN_SHIELD_FRAMES;
+    pl->shield_frames = 0;
+    pl->bonus_frames = 0;
+    pl->label_timer = 0;
 }
 
 static void player_fire(Player *pl, int p) {
@@ -247,26 +250,32 @@ void player_collect(Player *pl) {
         if (o->type == -1) continue;
         int bx = o->x, by = o->y;
         if (bx - 8 > pl->x || bx + 8 < pl->x || by - 16 > pl->y || by < pl->y) continue;
+        if (o->type <= BONUS_SPLIT) {   /* its name over the head */
+            pl->label = o->type;
+            pl->label_timer = LABEL_FRAMES;
+        }
         switch (o->type) {
         case BONUS_SHIELD:
             sound_play(SND_BONUS, false);
-            pl->shield = SHIELD_BONUS_FRAMES;
+            pl->shield = pl->shield_frames = SHIELD_BONUS_FRAMES;
             break;
         case BONUS_GRAPPLE:
             sound_play(SND_BONUS, false);
             if (pl->laser) break;
             pl->shot_kind = SHOT_GRAPPLE;
             if (pl->max_shots > 2) pl->max_shots = 2;
-            pl->bonus_timer = weapon_frames(GRAPPLE_SECONDS);
+            pl->bonus_timer = pl->bonus_frames = (int16_t)weapon_frames(GRAPPLE_SECONDS);
             break;
         case BONUS_DOUBLE_SHOT:
             sound_play(SND_BONUS, false);
             if (pl->laser) break;
             pl->max_shots = 2;
-            pl->bonus_timer = weapon_frames(DOUBLE_SHOT_SECONDS);
+            pl->bonus_timer = pl->bonus_frames = (int16_t)weapon_frames(DOUBLE_SHOT_SECONDS);
             break;
         case BONUS_FREEZE:   /* every ball */
             sound_play(SND_FREEZE, false);
+            for (int p = 0; p < MAX_PLAYERS; p++) g_world.players[p].freeze_timer = 0;
+            pl->freeze_timer = FREEZE_FRAMES;
             for (int b = 0; b < MAX_BALLS; b++) {
                 if (g_world.balls[b].type == -1) continue;
                 g_world.balls[b].frozen = FREEZE_FRAMES;
@@ -277,7 +286,7 @@ void player_collect(Player *pl) {
             sound_play(SND_BONUS, false);
             pl->laser = 1;
             pl->max_shots = 6;
-            pl->bonus_timer = weapon_frames(LASER_SECONDS);
+            pl->bonus_timer = pl->bonus_frames = (int16_t)weapon_frames(LASER_SECONDS);
             break;
         case BONUS_SPLIT:   /* every ball that can be split */
             sound_play(SND_BONUS, false);
