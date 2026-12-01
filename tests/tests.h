@@ -132,6 +132,8 @@ void net_create_and_join_connect_to_their_rooms(void);
 void net_without_online_play_ends_at_once(void);
 void net_room_refusals_end_with_their_reason(void);
 void net_online_game_uses_the_rooms_settings_then_the_menus_again(void);
+void net_the_host_changes_the_settings_and_starts_once_the_guest_is_ready(void);
+void net_the_guest_says_when_they_are_ready_for_the_settings_they_saw(void);
 void net_game_end_does_nothing_offline(void);
 void net_first_frames_run_without_the_other_players_input(void);
 void net_local_input_is_sent_for_a_later_frame_two_at_a_time(void);
@@ -287,6 +289,8 @@ void the_fire_button_shows_the_laser_while_the_player_has_it(void);
     T(net_create_and_join_connect_to_their_rooms) \
     T(net_without_online_play_ends_at_once) \
     T(net_room_refusals_end_with_their_reason) \
+    T(net_the_host_changes_the_settings_and_starts_once_the_guest_is_ready) \
+    T(net_the_guest_says_when_they_are_ready_for_the_settings_they_saw) \
     T(net_online_game_uses_the_rooms_settings_then_the_menus_again) \
     T(net_game_end_does_nothing_offline) \
     T(net_first_frames_run_without_the_other_players_input) \

@@ -21,12 +21,16 @@ EMSCRIPTEN_KEEPALIVE uint8_t *fb_net_buffer(void) { return buffer; }
 EMSCRIPTEN_KEEPALIVE int fb_net_buffer_size(void) { return (int)sizeof buffer; }
 
 /* {"t":"room"}: the code is in the buffer (code_len bytes). */
-EMSCRIPTEN_KEEPALIVE void fb_net_room(int role, int code_len, int level, int difficulty) {
+EMSCRIPTEN_KEEPALIVE void fb_net_room(int role, int code_len, int level, int difficulty, int settings_n) {
     char code[16] = {0};
     if (code_len < 0 || code_len >= (int)sizeof code) code_len = 0;
     memcpy(code, buffer, (size_t)code_len);
-    net_on_room(role, code, level, difficulty);
+    net_on_room(role, code, level, difficulty, settings_n);
 }
+EMSCRIPTEN_KEEPALIVE void fb_net_settings(int level, int difficulty, int settings_n) {
+    net_on_settings(level, difficulty, settings_n);
+}
+EMSCRIPTEN_KEEPALIVE void fb_net_players(int players, int ready) { net_on_players(players, (unsigned)ready); }
 EMSCRIPTEN_KEEPALIVE void fb_net_start(uint32_t seed, int delay) { net_on_start(seed, delay); }
 EMSCRIPTEN_KEEPALIVE void fb_net_data(int n) {
     if (n > 0 && n <= (int)sizeof buffer) net_on_data(buffer, n);
@@ -41,6 +45,11 @@ EM_JS(void, js_net_connect, (const char *path), {
     Module.fbNet.connect(s);
 });
 EM_JS(void, js_net_send, (const uint8_t *data, int n), { Module.fbNet.send(HEAPU8.slice(data, data + n)); });
+EM_JS(void, js_net_send_text, (const char *text), {
+    let s = "";
+    for (let p = text; HEAPU8[p]; p++) s += String.fromCharCode(HEAPU8[p]);
+    Module.fbNet.send(s);
+});
 EM_JS(void, js_net_close, (void), { Module.fbNet.close(); });
 EM_JS(int, js_net_take_link, (char *out, int size), {
     const code = Module.fbNet ? Module.fbNet.takeLink() : "";
@@ -60,6 +69,7 @@ EM_JS(int, js_net_link_shares, (void), { return Module.fbNet && Module.fbNet.sha
 bool net_platform_available(void) { return js_net_available() != 0; }
 void net_platform_connect(const char *path) { js_net_connect(path); }
 void net_platform_send(const uint8_t *data, int n) { js_net_send(data, n); }
+void net_platform_send_text(const char *text) { js_net_send_text(text); }
 void net_platform_close(void) { js_net_close(); }
 bool net_platform_take_link(char *code, int size) { return js_net_take_link(code, size) != 0; }
 void net_platform_copy_link(const char *code) { js_net_copy_link(code); }
@@ -71,6 +81,7 @@ bool net_platform_link_shares(void) { return js_net_link_shares() != 0; }
 bool net_platform_available(void) { return false; }
 void net_platform_connect(const char *path) { (void)path; }
 void net_platform_send(const uint8_t *data, int n) { (void)data, (void)n; }
+void net_platform_send_text(const char *text) { (void)text; }
 void net_platform_close(void) {}
 bool net_platform_take_link(char *code, int size) { (void)code, (void)size; return false; }
 void net_platform_copy_link(const char *code) { (void)code; }

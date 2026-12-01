@@ -9,6 +9,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { sleep } from "./browser.mjs";
+import { ROOM, createRoom, joinByCode, readyAndStart, roomLine } from "./menu.mjs";
 import { startSite } from "./site.mjs";
 
 let site, browser, base;
@@ -33,22 +34,6 @@ async function openGame(query = "") {
     await page.waitFor("document.body.classList.contains('playing')", 30_000, "the game to start");
     await sleep(1500);   /* (its menu's picture loading) */
     return page;
-}
-
-/* Menu item n: they're 24 pixels apart, from y = 284. */
-const clickItem = (page, n) => page.click(320, 296 + 24 * n);
-
-async function toOnlineScreen(page) {
-    await clickItem(page, 1);   /* players: DEUX JOUEURS */
-    await clickItem(page, 1);   /* EN LIGNE */
-    await clickItem(page, 0);   /* NOUVELLE PARTIE: the online screen */
-}
-
-async function createRoom(page) {
-    await toOnlineScreen(page);
-    await clickItem(page, 3);   /* CREER UNE SALLE */
-    await page.waitFor("Module.fbNet.room && Module.fbNet.room.code", 10_000, "the room's code");
-    return page.eval("Module.fbNet.room.code");
 }
 
 /* Random play (seeded): arrows and fire, held and let go, until `ms` is up or the game is over. */
@@ -89,10 +74,8 @@ test("two players, one joining by code, play the same game to its end", { timeou
     const host = await openGame();
     const code = await createRoom(host);
     const guest = await openGame();
-    await toOnlineScreen(guest);
-    await clickItem(guest, 4);   /* REJOINDRE UNE SALLE */
-    await guest.type(code.toLowerCase());   /* (typed in lowercase: it's taken as capitals) */
-    await guest.key("Enter");
+    await joinByCode(guest, code);
+    await readyAndStart(host, guest);
 
     const [hs, gs] = await Promise.all([host.waitForLog(STARTED, 15_000), guest.waitForLog(STARTED, 15_000)]);
     assert.deepEqual([hs[1], hs[2]], [code, "1"]);
@@ -122,11 +105,12 @@ test("the copied link joins the room; the other player leaving is reported", { t
     const code = await createRoom(host);
     await host.eval(`window.copied = [];
                      navigator.clipboard.writeText = text => (window.copied.push(text), Promise.resolve());`);
-    await clickItem(host, 5);   /* COPIER LE LIEN */
+    await host.click(...roomLine(ROOM.LINK));   /* COPIER LE LIEN */
     const link = await host.eval("window.copied[0]");
     assert.equal(link, `${base}/?salle=${code}`);
 
     const guest = await openGame(`&salle=${code}`);
+    await readyAndStart(host, guest);
     await Promise.all([host.waitForLog(STARTED, 15_000), guest.waitForLog(STARTED, 15_000)]);
     assert.equal(await guest.eval("location.search.includes('salle=')"), false, "the code is out of the address");
     await play(host, 3, 3000);
@@ -143,10 +127,46 @@ test("a room that doesn't exist, and a full one", { timeout: 120_000 }, async ()
     const host = await openGame();
     const code = await createRoom(host);
     const guest = await openGame(`&salle=${code}`);
+    await readyAndStart(host, guest);
     await Promise.all([host.waitForLog(STARTED, 15_000), guest.waitForLog(STARTED, 15_000)]);
     const third = await openGame(`&salle=${code}`);
     assert.equal((await third.waitForLog(ENDED, 15_000))[1], "room full");
     await sleep(1000);
     assert.deepEqual(host.logged(ENDED), [], "the game goes on");
     for (const p of [third, guest, host]) await p.close();
+});
+
+test("the room before the game: settings, ready, start; a guest leaving frees the place", { timeout: 150_000 }, async () => {
+    const host = await openGame();
+    const code = await createRoom(host);
+    const room = expr => host.eval(`Module.fbNet.room.${expr}`);
+    assert.deepEqual([await room("level"), await room("difficulty")], [0, 1]);   /* level 1, normal (the menu's) */
+    await host.click(...roomLine(ROOM.GO));   /* COMMENCER, alone: greyed */
+
+    const first = await openGame(`&salle=${code}`);
+    await first.waitFor("Module.fbNet.players.length === 2", 15_000, "the guest in the room");
+    await first.key("Escape");   /* RETOUR: back out of the room */
+    await host.waitFor("Module.fbNet.players.length === 1", 10_000, "the place free again");
+    assert.deepEqual(host.logged(ENDED), [], "the room stays");
+
+    const guest = await openGame(`&salle=${code}`);
+    await guest.waitFor("Module.fbNet.players.length === 2", 15_000, "the guest in the room");
+    await guest.key(" ");   /* PRET (selected at first), by key */
+    await host.waitFor("Module.fbNet.players[1] === true", 10_000, "the guest ready");
+
+    await host.click(...roomLine(ROOM.DIFFICULTY));   /* NIVEAU : DIFFICILE: the guest isn't ready any more */
+    await guest.waitFor("Module.fbNet.room.difficulty === 2 && Module.fbNet.players[1] === false", 10_000, "the new difficulty");
+    await host.click(...roomLine(ROOM.PASSWORD));   /* MOT DE PASSE: CRITIQUE, level 15 */
+    await host.type("critique");
+    await host.key("Enter");
+    await guest.waitFor("Module.fbNet.room.level === 14", 10_000, "the new start");
+    await host.click(...roomLine(ROOM.GO));   /* COMMENCER: greyed, the guest isn't ready */
+    await sleep(1000);
+    assert.deepEqual([...host.logged(STARTED), ...guest.logged(STARTED)], [], "not started");
+
+    await readyAndStart(host, guest);
+    await Promise.all([host.waitForLog(STARTED, 15_000), guest.waitForLog(STARTED, 15_000)]);
+    await holdEscape(host);
+    await Promise.all([host.waitForLog(OVER, 15_000), guest.waitForLog(OVER, 15_000)]);
+    for (const p of [first, guest, host]) await p.close();
 });

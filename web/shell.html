@@ -139,7 +139,7 @@
   <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
   <div id="bar" class="small">
     <button id="fullscreen">Fullscreen</button>
-    <span>Player 1: arrows + Space · Player 2: E S D F + Shift · menu: mouse</span>
+    <span>Player 1: arrows + Space · Player 2: E S D F + Shift · menu: arrows + Space or the mouse, Escape: back</span>
   </div>
   <div id="touch">
     <button id="t-full" class="corner" aria-label="Plein écran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
@@ -423,6 +423,7 @@ const linkCode = (params.get("salle") || "").toUpperCase();
 const fbNet = {
   ws: null,
   room: null,
+  players: [],
   link: /^[A-Z]{5}$/.test(linkCode) ? linkCode : "",
   available() { return location.protocol === "https:" || location.protocol === "http:" ? 1 : 0; },
   takeLink() {   /* the room in this page's link, once (and out of the address, so a reload doesn't rejoin) */
@@ -466,7 +467,15 @@ const fbNet = {
       case "room":
         this.room = m;   /* (for tests: the code is otherwise only on screen) */
         this.toGame(new TextEncoder().encode(m.code));
-        Module._fb_net_room(m.role === "guest" ? 1 : 0, m.code.length, m.level, m.difficulty);
+        Module._fb_net_room(m.role === "guest" ? 1 : 0, m.code.length, m.level, m.difficulty, m.n | 0);
+        break;
+      case "settings":
+        Object.assign(this.room, { level: m.level, difficulty: m.difficulty, n: m.n });
+        Module._fb_net_settings(m.level, m.difficulty, m.n | 0);
+        break;
+      case "players":
+        this.players = m.players.map(p => !!p.ready);   /* (for tests too) */
+        Module._fb_net_players(m.players.length, this.players.reduce((bits, ready, i) => bits | (ready ? 1 << i : 0), 0));
         break;
       case "start":
         Module._fb_net_start(m.seed >>> 0, m.delay);
@@ -483,11 +492,13 @@ const fbNet = {
     };
     ws.onclose = ws.onerror = () => closed(NET_END.LOST);
   },
-  send(bytes) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(bytes); },
+  send(data) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(data); },   /* (text: the lobby's) */
   away(on) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: "away", away: on })); },
   close() {
     const ws = this.ws;
     this.ws = null;
+    this.room = null;
+    this.players = [];
     if (ws) ws.close();
     this.remoteAway = false;
     this.waiting(false);

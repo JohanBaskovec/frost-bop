@@ -20,8 +20,11 @@ KEYS = dict(LEFT=80, RIGHT=79, UP=82, DOWN=81, SPACE=44, RETURN=40, ESCAPE=41,
             S=22, F=9, E=8, D=7, LSHIFT=225, O=18, P=19)
 PLAYER_KEYS = (['LEFT', 'RIGHT', 'UP', 'DOWN', 'SPACE'], ['S', 'F', 'E', 'D', 'LSHIFT'])
 FIRE_KEYS = ('SPACE', 'LSHIFT')
-# menu items (game/src/menu.c): item n is under the mouse from y = 284 + 24n
-NEW_GAME, PLAYERS, DIFFICULTY, PASSWORD, SOUND, MUSIC, QUIT = range(7)
+# menu lines (game/src/menu.c): line n is under the mouse from y = 284 + 24n
+SOLO, MULTI, OPTIONS, _, QUIT = range(5)          # the main screen
+SOUND, MUSIC, _, OPTIONS_BACK = range(4)          # options
+NEW_GAME, DIFFICULTY, PASSWORD, _, _, BACK = range(6)   # one player, local
+LOCAL = 0                                         # multiplayer
 
 
 class Replay:
@@ -92,24 +95,29 @@ class Replay:
 
 
 def two_players():
-    """Two players on normal, no cheat, until both are out (around frame
-    9300); back in the menu, fire starts a new game."""
+    """Two players on normal (multiplayer, local), no cheat, until both are
+    out (around frame 9300); back in the menu, fire starts a new game."""
     r = Replay(1)
-    r.click(PLAYERS)
+    r.click(MULTI)
+    r.click(LOCAL)
     r.mouse_away()
-    r.tap('RETURN', then=60)
+    r.tap('RETURN', then=60)   # (NOUVELLE PARTIE is selected)
     r.play(11000, players=2)
     return r
 
 
 def expert_one_player():
-    """One player on expert (UFOs come early), kept alive by the cheat."""
+    """One player on expert (UFOs come early), kept alive by the cheat; the
+    menu by keys: right twice on the difficulty, up to start."""
     r = Replay(2)
-    r.click(DIFFICULTY)
-    r.click(DIFFICULTY)
+    r.tap('RETURN')            # UN JOUEUR (selected at first)
+    r.tap('DOWN')
+    r.tap('RIGHT')
+    r.tap('RIGHT')
     r.type_password('BONBON ROSE')
-    r.mouse_away()
-    r.tap('RETURN', then=60)
+    r.mouse_away()             # (nothing selected)
+    r.tap('DOWN')              # the first item: NOUVELLE PARTIE
+    r.tap('SPACE', then=60)
     r.play(8000, players=1, lives_every=900)
     return r
 
@@ -118,26 +126,34 @@ def all_levels():
     """Two players skipping through every level with the cheat, past the
     last one (the game starts again, harder)."""
     r = Replay(3)
-    r.click(PLAYERS)
+    r.click(MULTI)
+    r.click(LOCAL)
     r.type_password('BONBON ROSE')
+    r.click(NEW_GAME, then=60)
     r.mouse_away()
-    r.tap('RETURN', then=60)
     r.play(SKIP_FRAMES * 53, players=2, lives_every=900, skip_every=SKIP_FRAMES)
     return r
 
 
 def menu_and_passwords():
-    """The menu: sound and music off and on, a wrong password, then a right
-    one (level 15); play, Escape to the menu, Escape to quit."""
+    """The menu: sound and music off and on, back; one player: a wrong
+    password, then a right one (level 15); play, Escape to the menu, Escape
+    back to the main screen, Escape to quit."""
     r = Replay(4)
+    r.click(OPTIONS)
     for item in (SOUND, SOUND, MUSIC, MUSIC):
         r.click(item)
+    r.click(OPTIONS_BACK)
+    r.click(SOLO)
     r.type_password('PAS BON')
+    r.tap('ESCAPE')            # (no good: still typing)
     r.type_password('CRITIQUE')
+    r.click(NEW_GAME)
     r.mouse_away()
     r.f += 60
     r.play(3000, players=1)
     r.tap('ESCAPE', then=120)
+    r.tap('ESCAPE', then=60)
     r.tap('ESCAPE', then=120)
     return r
 

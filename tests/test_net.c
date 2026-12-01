@@ -46,7 +46,7 @@ static void started(int role) {
     g_session = (Session){.num_players = 1, .difficulty = 1, .cheat = 1, .high_score = 500};
     if (role == 0) net_create(14, 3);
     else net_join("KXQTM");
-    net_on_room(role, "KXQTM", 14, 3);
+    net_on_room(role, "KXQTM", 14, 3, 0);
     net_on_start(SEED, ROOM_DELAY);
 }
 
@@ -78,7 +78,7 @@ void net_create_and_join_connect_to_their_rooms(void) {
     net_create(14, 3);
     CHECK_INT(net_state(), NET_CONNECTING);
     CHECK_STR(stub_net_path, "/api/salle?niveau=14&difficulte=3");
-    net_on_room(0, "KXQTM", 14, 3);
+    net_on_room(0, "KXQTM", 14, 3, 0);
     CHECK_INT(net_state(), NET_WAITING);
     CHECK_STR(net_code(), "KXQTM");
     CHECK_INT(net_role(), 0);
@@ -88,7 +88,7 @@ void net_create_and_join_connect_to_their_rooms(void) {
 
     net_join("ABCDE");
     CHECK_STR(stub_net_path, "/api/salle/ABCDE");
-    net_on_room(1, "ABCDE", 4, 0);
+    net_on_room(1, "ABCDE", 4, 0, 0);
     CHECK_INT(net_role(), 1);
     CHECK_INT(net_level(), 4);
     CHECK_INT(net_difficulty(), 0);
@@ -117,6 +117,87 @@ void net_room_refusals_end_with_their_reason(void) {
     net_on_closed(NET_END_LOST);   /* the first reason stays */
     CHECK_INT(net_end_reason(), NET_END_NOT_FOUND);
     net_leave();
+}
+
+/* ------------------------------------------------------------ the lobby */
+void net_the_host_changes_the_settings_and_starts_once_the_guest_is_ready(void) {
+    net_leave();
+    stub_net_reset();
+    net_create(0, 1);
+    net_on_room(0, "KXQTM", 0, 1, 0);
+    net_on_players(1, 1);
+    CHECK_INT(net_players(), 1);
+    CHECK(net_ready(0));
+    CHECK(!net_can_start());   /* alone */
+    net_start();
+    CHECK_INT(stub_net_texts, 0);
+
+    net_on_players(2, 1);   /* the guest, not ready */
+    CHECK_INT(net_players(), 2);
+    CHECK(!net_ready(1));
+    CHECK(!net_can_start());
+    net_set_ready(true);    /* (the host can't) */
+    CHECK_INT(stub_net_texts, 0);
+
+    net_set_settings(14, 3);
+    CHECK_INT(stub_net_texts, 1);
+    CHECK_STR(stub_net_text[0], "{\"t\":\"settings\",\"level\":14,\"difficulty\":3}");
+    CHECK_INT(net_level(), 14);
+    CHECK_INT(net_difficulty(), 3);
+
+    net_on_players(2, 3);   /* ready */
+    CHECK(net_can_start());
+    net_set_settings(9, 3);   /* they haven't seen these yet */
+    CHECK(!net_ready(1));
+    CHECK(!net_can_start());
+    net_on_players(2, 3);
+    net_start();
+    CHECK_INT(stub_net_texts, 3);
+    CHECK_STR(stub_net_text[2], "{\"t\":\"start\"}");
+
+    net_on_players(1, 1);   /* the guest left */
+    CHECK(!net_can_start());
+    net_on_players(9, 0xff);   /* nonsense from the room: kept to what fits */
+    CHECK_INT(net_players(), NET_PLAYERS);
+    CHECK(net_ready(0));
+    net_on_start(SEED, ROOM_DELAY);
+    CHECK_INT(net_state(), NET_READY);
+    CHECK_INT(net_players(), 0);   /* (the lobby's over) */
+    net_set_settings(1, 1);
+    net_start();
+    CHECK_INT(stub_net_texts, 3);
+    net_leave();
+}
+
+void net_the_guest_says_when_they_are_ready_for_the_settings_they_saw(void) {
+    net_leave();
+    stub_net_reset();
+    net_join("KXQTM");
+    net_on_room(1, "KXQTM", 0, 1, 4);
+    net_on_players(2, 1);
+    CHECK_INT(net_players(), 2);
+    CHECK(!net_ready(1));
+    net_set_settings(3, 3);   /* (only the host can) */
+    net_start();
+    CHECK_INT(stub_net_texts, 0);
+    CHECK(!net_can_start());
+
+    net_set_ready(true);
+    CHECK(net_ready(1));   /* at once, before the room says so */
+    CHECK_STR(stub_net_text[0], "{\"t\":\"ready\",\"ready\":true,\"n\":4}");
+    net_on_settings(14, 2, 5);   /* the host changed them */
+    CHECK_INT(net_level(), 14);
+    CHECK_INT(net_difficulty(), 2);
+    net_on_players(2, 1);
+    CHECK(!net_ready(1));
+    net_set_ready(true);
+    CHECK_STR(stub_net_text[1], "{\"t\":\"ready\",\"ready\":true,\"n\":5}");
+    net_set_ready(false);
+    CHECK(!net_ready(1));
+    CHECK_STR(stub_net_text[2], "{\"t\":\"ready\",\"ready\":false,\"n\":5}");
+    net_leave();
+    CHECK_INT(net_players(), 0);
+    CHECK(!net_ready(0));
 }
 
 /* ------------------------------------------------------------- the game */

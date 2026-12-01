@@ -1,8 +1,23 @@
-/* The main menu, and its screens for online play: the players item goes
- * UN JOUEUR, DEUX JOUEURS, EN LIGNE (where there's online play); then a new
- * game, or a password, leads to the online screen (create or join a room)
- * instead of starting. */
+/* The menu: screens of items, picked with the mouse (or a tap), or with the
+ * keys: up and down to move, fire or Return to pick, left and right to
+ * change a setting, Escape to go back (on touch screens, the on-screen
+ * buttons are those keys).
+ *
+ *   main          UN JOUEUR, MULTIJOUEUR, OPTIONS, QUITTER
+ *   options       sounds and music on or off
+ *   one player,   a new game, the difficulty ("NIVEAU"), a password (it sets
+ *   local         where the game starts: "DEPART"); local is two players
+ *                 on this computer
+ *   multiplayer   local, or online (the web version)
+ *   online        create a room, or join one by its code
+ *   the room      its code, password and difficulty (the host changes them),
+ *                 the players and whether they're ready; the other player
+ *                 says when they are, and the host starts the game
+ *                 (net.c, server/room.js)
+ * Each screen is a list of lines (Page), built afresh each frame from the
+ * state, which both the drawing and the input go by. */
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -10,10 +25,7 @@
 
 Session g_session = {.num_players = 1, .difficulty = 1 /* normal */, .sound_on = 1, .music_on = 1};
 
-static int16_t selection;           /* the item under the mouse */
-
 static Surface *menu_bg;            /* menu.png */
-static int16_t item_wobble[10];     /* phase in degrees */
 static const int16_t menu_sounds[] = {0};
 static const char *const difficulty_names[4] = {
     "NIVEAU : DEBUTANT", "NIVEAU : NORMAL", "NIVEAU : DIFFICILE", "NIVEAU : EXPERT",
@@ -21,53 +33,130 @@ static const char *const difficulty_names[4] = {
 #define CHEAT_PASSWORD "BONBON ROSE"
 enum { BIG_PLAIN = 1, BIG_HIGHLIGHT = 43, CURSOR_FRAME = 0 };   /* menu font frames: glyph + BIG_* */
 enum {
-    ITEMS_X = 328, ITEMS_Y = 304,   /* the middle of the items, the first one's baseline */
-    ITEM_SPACING = 24,
-    ITEMS_HIT_TOP = ITEMS_Y - 20,   /* the mouse is over item n from ITEMS_HIT_TOP + n * ITEM_SPACING */
-    NO_SELECTION = 255,
+    MAX_LINES = 9,
+    LINES_TOP = 284, LINE_SPACING = 24,   /* line n is from LINES_TOP + n * LINE_SPACING (the mouse's over it) */
+    ROOM_TOP = 260, ROOM_SPACING = 22,    /* the room's screen: more lines, closer */
+    BASELINE = 20,                        /* a line's text, below its top */
+    LINES_ROW = 16,                       /* the lines are drawn from this row of 16-pixel cells down */
+    REPEAT_DELAY = 24, REPEAT_EVERY = 6,  /* frames: up or down held moves again after REPEAT_DELAY, then every REPEAT_EVERY */
+    CODE_LENGTH = 5, COPIED_FRAMES = 120,
+    TEXT_HIGHLIGHT = 2, TEXT_DIM = 4,     /* big_text_draw flags, with TEXT_CENTRE */
 };
 
-/* Text in the big menu font, 18 pixels per character; flags:
- * TEXT_CENTRE, 2 = highlighted glyphs. */
+enum { SCREEN_MAIN, SCREEN_OPTIONS, SCREEN_SOLO, SCREEN_MULTI, SCREEN_LOCAL, SCREEN_ONLINE, SCREEN_JOIN, SCREEN_ROOM,
+       SCREEN_MESSAGE };
+/* What picking a line does. */
+enum {
+    DO_NOTHING, DO_SOLO, DO_MULTI, DO_OPTIONS, DO_QUIT, DO_SOUND, DO_MUSIC, DO_BACK, DO_NEW_GAME, DO_DIFFICULTY,
+    DO_PASSWORD, DO_LOCAL, DO_ONLINE, DO_CREATE, DO_JOIN, DO_COPY, DO_START, DO_READY,
+};
+enum {
+    LINE_EMPTY,
+    LINE_INFO,   /* text */
+    LINE_ITEM,   /* can be picked */
+    LINE_OFF,    /* an item that can't be picked now (greyed) */
+};
+typedef struct {
+    char text[40];
+    uint8_t kind, action;   /* LINE_*, DO_* */
+} Line;
+typedef struct {
+    Line lines[MAX_LINES];
+    int top, spacing;
+    bool typing;            /* the screen takes typed text (a password, a room code) */
+} Page;
+enum { SEL_NONE = -1, SEL_FIRST = -2 };
+
+static struct {
+    enum {
+        START,
+        LOADING,   /* its picture (two black frames) */
+        RUN,       /* a frame: act on the input, draw */
+        LEAVE,     /* wait until everything is released, then play or quit */
+    } phase;
+    PictureLoad load;
+    int screen;                  /* SCREEN_* (stays from one game to the next) */
+    int sel;                     /* the line picked by the keys or under the mouse, SEL_* */
+    int16_t wobble[MAX_LINES];   /* each line's bob, in degrees */
+    bool typing;                 /* entering a password (over the screen) */
+    bool wrong;                  /* the password typed was no good */
+    char password[24];
+    char code[CODE_LENGTH + 1];  /* SCREEN_JOIN: typed so far */
+    bool enter_held;             /* Return is still down from before: its '\r' isn't typed */
+    bool clicked;                /* the mouse button was already down */
+    int16_t mouse_x, mouse_y;    /* where the mouse was */
+    uint8_t last_in;             /* the input the frame before (the menu acts on presses) */
+    uint8_t held;                /* up or down held... */
+    int16_t held_frames;         /* ...this long */
+    bool in_room;                /* SCREEN_ROOM: connected (its items shown) */
+    bool done;                   /* start playing */
+    int16_t copied;              /* frames "LIEN COPIE" still shows */
+    int message;                 /* SCREEN_MESSAGE: NET_END_* */
+} menu;
+
+/* ------------------------------------------------------------- drawing */
+/* A glyph greyed out: its pixels half grey, half what's under them. */
+static void glyph_draw_dim(int frame, int x, int y) {
+    const SpriteSheet *sheet = g_big_font;
+    const Surface *src = sheet->surface;
+    if (!src || frame < 0 || frame >= sheet->frames) return;
+    const int16_t *r = sheet->rects[frame], *off = sheet->offsets[frame];
+    for (int sy = r[2]; sy < r[3]; sy++) {
+        int dy = y + off[1] + sy - r[2];
+        if (dy < 0 || dy >= g_back->h) continue;
+        for (int sx = r[0]; sx < r[1]; sx++) {
+            int dx = x + off[0] + sx - r[0];
+            if (dx < 0 || dx >= g_back->w) continue;
+            uint32_t p = src->pixels[sy * src->pitch + sx], *d = &g_back->pixels[dy * g_back->pitch + dx];
+            int opaque = 255 - (int)(p >> 24);
+            if (!opaque) continue;
+            int grey = (int)((p >> 16 & 255) * 30 + (p >> 8 & 255) * 59 + (p & 255) * 11) / 100;
+            grey = 128 + (grey - 128) / 2;   /* (less contrast) */
+            int a = opaque / 2;
+            uint32_t out = 0;
+            for (int shift = 0; shift <= 16; shift += 8) {
+                int c = (int)(*d >> shift & 255);
+                out |= (uint32_t)(c + (grey - c) * a / 255) << shift;
+            }
+            *d = out;
+        }
+    }
+}
+
+/* Text in the big menu font, 18 pixels per character; flags: TEXT_CENTRE,
+ * TEXT_HIGHLIGHT (the highlighted glyphs), TEXT_DIM (greyed out). */
 static void big_text_draw(const char *s, int x, int y, int flags) {
-    int base = BIG_PLAIN;
+    int base = flags & TEXT_HIGHLIGHT && !(flags & TEXT_DIM) ? BIG_HIGHLIGHT : BIG_PLAIN;
     if (flags & TEXT_CENTRE) x -= (int)strlen(s) * 18 >> 1;
-    if (flags & 2) base = BIG_HIGHLIGHT;
     x += 9;
     for (; *s; s++, x += 18) {
         signed char ch = (signed char)*s;
         if (ch < '!' || ch > 'Z') continue;
         int frame = g_big_glyphs[(int)ch] + base;
-        if (frame != -1) sprite_draw(g_big_font, frame, x, y, 0, SCREEN_W, true);
+        if (frame == -1) continue;
+        if (flags & TEXT_DIM) glyph_draw_dim(frame, x, y);
+        else sprite_draw(g_big_font, frame, x, y, 0, SCREEN_W, true);
     }
 }
 
-/* Menu item `index`; the selected one bobs up and down and is highlighted
- * (a deselected one finishes its bob). Item 0 also marks the whole item
- * area dirty. */
-static void menu_item_draw(const char *text, int index, int selected) {
-    if (index == 0)
-        for (int row = 17; row < 30; row++)
-            for (int col = 0; col < 40; col++) dirty_mark(col, row, 2);
-    int16_t *phase = &item_wobble[index];
+/* Line `index`; the selected one bobs up and down and is highlighted (one
+ * that's no longer selected finishes its bob). */
+static void line_draw(const Page *p, int index) {
+    const Line *line = &p->lines[index];
+    int16_t *phase = &menu.wobble[index];
     int a = *phase;
     int dy = ftol(cos(a * 0.01745329252) * 4.0);
-    int flags;
-    if (selected == index) {
+    bool selected = index == menu.sel && line->kind != LINE_INFO;
+    if (selected) {
         a += 16;
-        *phase = a > 359 ? a - 360 : a;
-        flags = TEXT_CENTRE | 2;
-    } else {
-        if (a != 0) {
-            a += 16;
-            *phase = a > 359 ? 0 : a;
-        }
-        flags = TEXT_CENTRE;
+        *phase = (int16_t)(a > 359 ? a - 360 : a);
+    } else if (a != 0) {
+        a += 16;
+        *phase = (int16_t)(a > 359 ? 0 : a);
     }
-    big_text_draw(text, ITEMS_X, index * ITEM_SPACING + dy + ITEMS_Y, flags);
+    int flags = TEXT_CENTRE | (selected ? TEXT_HIGHLIGHT : 0) | (line->kind == LINE_OFF ? TEXT_DIM : 0);
+    big_text_draw(line->text, SCREEN_W / 2 + 8, p->top + index * p->spacing + BASELINE + dy, flags);
 }
-
-static void item(const char *text, int index) { menu_item_draw(text, index, selection); }
 
 /* Redraw the dirty cells from the menu's picture, counting the dirty counters down. */
 static void redraw_dirty(void) {
@@ -81,67 +170,45 @@ static void redraw_dirty(void) {
         }
 }
 
-static bool online;   /* the players item is on EN LIGNE */
-
-/* Online play's screens (the main one is SCREEN_MAIN). */
-enum { SCREEN_MAIN, SCREEN_ONLINE, SCREEN_ROOM, SCREEN_JOIN, SCREEN_MESSAGE };
-enum { CODE_LENGTH = 5, COPIED_FRAMES = 120 };
-
-static struct {
-    enum {
-        START,
-        LOADING,        /* its picture (two black frames) */
-        DRAW,           /* draw the menu and flip */
-        INPUT,          /* (the next frame) act on the input */
-        ESCAPED,        /* Escape: wait until everything is released, then quit */
-        TYPED,          /* a password was entered: wait until everything is released */
-        LEAVE,          /* wait until everything is released, then unload */
-    } phase;
-    PictureLoad load;
-    bool typing;                 /* entering a password */
-    char password[24];
-    bool clicked;                /* the mouse button was already down */
-    bool done;                   /* start playing */
-    int screen;                  /* SCREEN_* */
-    int16_t online_level;        /* where an online game starts (0-based) */
-    char code[CODE_LENGTH + 1];  /* SCREEN_JOIN: typed so far */
-    int16_t copied;              /* frames "LIEN COPIE" still shows */
-    int message;                 /* SCREEN_MESSAGE: NET_END_* */
-    uint8_t last_in;             /* the input the frame before (online screens act on presses) */
-} menu;
-
-static void menu_load(void) {
-    g_big_font->surface = picture_load(g_big_font->name);
-    music_play("menu");
-    for (int row = 0; row < DIRTY_H; row++)
-        for (int col = 0; col < DIRTY_W; col++) dirty_mark(col, row, 2);
-    memset(item_wobble, 0, sizeof item_wobble);
-    menu.typing = false;
-    menu.password[0] = 0;
-    menu.clicked = false;
-    menu.done = false;
-    g_session.quit = 0;
-    menu.screen = SCREEN_MAIN;
-    menu.last_in = 0;
-    if (!net_platform_available()) online = false;
-    char code[16];
-    if (net_end_reason() != NET_END_NONE) {   /* an online game ended early, or a room failed */
-        menu.screen = SCREEN_MESSAGE;
-        menu.message = net_end_reason();
-    } else if (net_platform_take_link(code, sizeof code)) {   /* the page was opened with a room's link */
-        online = true;
-        net_join(code);
-        menu.screen = SCREEN_ROOM;
-    }
+/* Tell the platform when the menu starts or stops taking typed text. */
+static void text_entry(bool on) {
+    static bool shown;
+    if (on != shown) device_text_entry(on);
+    shown = on;
 }
 
-/* ---------------------------------------------------------------- online */
-static void info(const char *text, int index) { menu_item_draw(text, index, NO_SELECTION); }
+static void page_draw(const Page *p) {
+    text_entry(p->typing);
+    for (int row = LINES_ROW; row < DIRTY_H; row++)
+        for (int col = 0; col < DIRTY_W; col++) dirty_mark(col, row, 2);
+    int cx = g_ui.mouse_x / 16, cy = g_ui.mouse_y / 16;
+    for (int dx = 0; dx < 3; dx++)
+        for (int dy = 0; dy < 3; dy++) dirty_mark(cx + dx, cy + dy, 3);
+    redraw_dirty();
+    for (int i = 0; i < MAX_LINES; i++)
+        if (p->lines[i].kind != LINE_EMPTY) line_draw(p, i);
+    sprite_draw(g_big_font, CURSOR_FRAME, g_ui.mouse_x + 6, g_ui.mouse_y + 18, 0, SCREEN_W, true);
+    gfx_flip();
+}
 
-static void level_info(int index, int level) {
-    char line[32];
-    snprintf(line, sizeof line, "DEPART : NIVEAU %d", level + 1);
-    info(line, index);
+/* ------------------------------------------------------------- the screens */
+#if defined(__GNUC__)
+__attribute__((format(printf, 5, 6)))
+#endif
+static void put(Page *p, int index, int kind, int action, const char *fmt, ...) {
+    Line *line = &p->lines[index];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line->text, sizeof line->text, fmt, ap);
+    va_end(ap);
+    line->kind = (uint8_t)kind;
+    line->action = (uint8_t)action;
+}
+static void info(Page *p, int index, const char *text) { put(p, index, LINE_INFO, DO_NOTHING, "%s", text); }
+static void item(Page *p, int index, int action, const char *text) { put(p, index, LINE_ITEM, action, "%s", text); }
+
+static const char *difficulty_name(int difficulty) {
+    return difficulty >= 0 && difficulty <= 3 ? difficulty_names[difficulty] : "";
 }
 
 static const char *net_message(int why) {
@@ -157,265 +224,343 @@ static const char *net_message(int why) {
     }
 }
 
-static void online_draw(void) {
-    char line[40];
+/* The room: the host's items and the guest's "ready" are in the same places (the guest
+ * has no password or link to give). */
+static void room_page(Page *p) {
+    p->top = ROOM_TOP;
+    p->spacing = ROOM_SPACING;
+    item(p, 8, DO_BACK, "RETOUR");
+    if (net_state() != NET_WAITING) {
+        info(p, 0, "CONNEXION...");
+        return;
+    }
+    bool host = net_role() == 0;
+    put(p, 0, LINE_INFO, DO_NOTHING, "SALLE %s", net_code());
+    if (host) item(p, 1, DO_PASSWORD, "MOT DE PASSE");
+    put(p, 2, LINE_INFO, DO_NOTHING, "DEPART : NIVEAU %d", net_level() + 1);
+    put(p, 3, host ? LINE_ITEM : LINE_INFO, DO_DIFFICULTY, "%s", difficulty_name(net_difficulty()));
+    for (int i = 0; i < NET_PLAYERS; i++)
+        put(p, 4 + i, LINE_INFO, DO_NOTHING, "JOUEUR %d : %s", i + 1,
+            i >= net_players() ? "EN ATTENTE" : net_ready(i) ? "PRET" : "PAS PRET");
+    if (host) {
+        item(p, 6, DO_COPY, net_platform_link_shares() ? "PARTAGER LE LIEN"   /* (the phone's share menu) */
+                            : menu.copied ? "LIEN COPIE !" : "COPIER LE LIEN");
+        put(p, 7, net_can_start() ? LINE_ITEM : LINE_OFF, DO_START, "COMMENCER");
+    } else {
+        item(p, 7, DO_READY, net_ready(net_role()) ? "PRET : OUI" : "PRET : NON");
+    }
+}
+
+static Page page_build(void) {
+    Page p = {.top = LINES_TOP, .spacing = LINE_SPACING};
+    if (menu.typing) {
+        p.typing = true;
+        info(&p, 0, "MOT DE PASSE");
+        put(&p, 2, LINE_INFO, DO_NOTHING, "%s?", menu.password);
+        if (menu.wrong) info(&p, 3, "MOT DE PASSE INCONNU");
+        item(&p, 5, DO_BACK, "RETOUR");
+        return p;
+    }
     switch (menu.screen) {
-    case SCREEN_ONLINE:
-        info("PARTIE EN LIGNE", 0);
-        level_info(1, menu.online_level);
-        if ((uint16_t)g_session.difficulty <= 3) item(difficulty_names[g_session.difficulty], 2);
-        item("CREER UNE SALLE", 3);
-        item("REJOINDRE UNE SALLE", 4);
-        item("RETOUR", 6);
+    case SCREEN_MAIN:
+        item(&p, 0, DO_SOLO, "UN JOUEUR");
+        item(&p, 1, DO_MULTI, "MULTIJOUEUR");
+        item(&p, 2, DO_OPTIONS, "OPTIONS");
+        item(&p, 4, DO_QUIT, "QUITTER");
         break;
-    case SCREEN_ROOM:
-        if (net_state() == NET_CONNECTING) {
-            info("CONNEXION...", 0);
-        } else {
-            snprintf(line, sizeof line, "SALLE %s", net_code());
-            info(line, 0);
-            level_info(1, net_level());
-            if ((unsigned)net_difficulty() <= 3) info(difficulty_names[net_difficulty()], 2);
-            if (net_role() == 0) {
-                info(net_state() == NET_WAITING ? "EN ATTENTE D'UN JOUEUR" : "C'EST PARTI !", 3);
-                if (net_platform_link_shares()) item("PARTAGER LE LIEN", 5);   /* (the phone's share menu) */
-                else item(menu.copied ? "LIEN COPIE !" : "COPIER LE LIEN", 5);
-            } else {
-                info(net_state() == NET_WAITING ? "CONNEXION..." : "C'EST PARTI !", 3);
-            }
-        }
-        item("RETOUR", 6);
+    case SCREEN_OPTIONS:
+        item(&p, 0, DO_SOUND, g_session.sound_on ? "SONS : ACTIFS" : "SONS : NON ACTIFS");
+        put(&p, 1, g_session.music_available ? LINE_ITEM : LINE_OFF, DO_MUSIC, "%s",
+            g_session.music_on && g_session.music_available ? "MUSIQUE : ACTIVE" : "MUSIQUE : NON ACTIVE");
+        item(&p, 3, DO_BACK, "RETOUR");
+        break;
+    case SCREEN_SOLO:
+    case SCREEN_LOCAL:
+        item(&p, 0, DO_NEW_GAME, "NOUVELLE PARTIE");
+        item(&p, 1, DO_DIFFICULTY, difficulty_name(g_session.difficulty));
+        item(&p, 2, DO_PASSWORD, "MOT DE PASSE");
+        put(&p, 3, LINE_INFO, DO_NOTHING, "DEPART : NIVEAU %d", g_session.start_level + 1);
+        item(&p, 5, DO_BACK, "RETOUR");
+        break;
+    case SCREEN_MULTI:
+        item(&p, 0, DO_LOCAL, "LOCAL");
+        put(&p, 1, net_platform_available() ? LINE_ITEM : LINE_OFF, DO_ONLINE, "EN LIGNE");
+        item(&p, 3, DO_BACK, "RETOUR");
+        break;
+    case SCREEN_ONLINE:
+        item(&p, 0, DO_CREATE, "CREER UNE SALLE");
+        item(&p, 1, DO_JOIN, "REJOINDRE UNE SALLE");
+        item(&p, 3, DO_BACK, "RETOUR");
         break;
     case SCREEN_JOIN:
-        info("REJOINDRE UNE SALLE", 0);
-        info("CODE DE LA SALLE :", 2);
-        snprintf(line, sizeof line, "%s?", menu.code);
-        info(line, 3);
-        item("RETOUR", 6);
+        p.typing = true;
+        info(&p, 0, "REJOINDRE UNE SALLE");
+        info(&p, 2, "CODE DE LA SALLE :");
+        put(&p, 3, LINE_INFO, DO_NOTHING, "%s?", menu.code);
+        item(&p, 5, DO_BACK, "RETOUR");
+        break;
+    case SCREEN_ROOM:
+        room_page(&p);
         break;
     case SCREEN_MESSAGE:
-        info(net_message(menu.message), 1);
-        item("OK", 4);
+        info(&p, 1, net_message(menu.message));
+        item(&p, 4, DO_BACK, "OK");
+        break;
+    }
+    return p;
+}
+
+static bool selectable(const Page *p, int i) {
+    return i >= 0 && i < MAX_LINES && (p->lines[i].kind == LINE_ITEM || p->lines[i].kind == LINE_OFF);
+}
+
+/* The next line that can be selected from `from` going `dir` (+1 or -1), else `from`. */
+static int next_selectable(const Page *p, int from, int dir) {
+    for (int i = from + dir; i >= 0 && i < MAX_LINES; i += dir)
+        if (selectable(p, i)) return i;
+    return from;
+}
+
+static int line_at(const Page *p, int y) {
+    if (y < p->top) return SEL_NONE;
+    int i = (y - p->top) / p->spacing;
+    return i < MAX_LINES ? i : SEL_NONE;
+}
+
+/* ------------------------------------------------------------- acting */
+/* To `screen`, with line `sel` selected (SEL_FIRST: its first item). */
+static void go(int screen, int sel) {
+    menu.screen = screen;
+    menu.sel = sel;
+    menu.typing = false;
+    menu.in_room = false;
+    menu.enter_held = (menu.last_in & INPUT_ENTER) != 0;
+    memset(menu.wobble, 0, sizeof menu.wobble);
+}
+
+static void back(void) {
+    if (menu.typing) {   /* back to the screen, on its password item */
+        menu.typing = false;
+        menu.sel = menu.screen == SCREEN_ROOM ? 1 : 2;
+        memset(menu.wobble, 0, sizeof menu.wobble);
+        return;
+    }
+    switch (menu.screen) {
+    case SCREEN_MAIN: g_session.quit = 1; break;
+    case SCREEN_OPTIONS: go(SCREEN_MAIN, 2); break;
+    case SCREEN_SOLO: go(SCREEN_MAIN, 0); break;
+    case SCREEN_MULTI: go(SCREEN_MAIN, 1); break;
+    case SCREEN_LOCAL: go(SCREEN_MULTI, 0); break;
+    case SCREEN_ONLINE: go(SCREEN_MULTI, 1); break;
+    case SCREEN_JOIN: go(SCREEN_ONLINE, 1); break;
+    case SCREEN_ROOM:
+        net_leave();
+        go(SCREEN_ONLINE, 0);
+        break;
+    case SCREEN_MESSAGE:
+        net_leave();
+        go(SCREEN_ONLINE, SEL_FIRST);
         break;
     }
 }
 
-/* To the online screen, for a game from `level`. */
-static void online_open(int level) {
-    menu.screen = SCREEN_ONLINE;
-    menu.online_level = (int16_t)level;
-}
+static int cycle(int value, int dir, int n) { return (value + dir + n) % n; }
 
-static void back_to_main(void) {
-    net_leave();
-    menu.screen = SCREEN_MAIN;
-}
-
-static void online_click(void) {
-    switch (menu.screen) {
-    case SCREEN_ONLINE:
-        if (selection == 2 && ++g_session.difficulty > 3) g_session.difficulty = 0;
-        if (selection == 3) {
-            net_create(menu.online_level, g_session.difficulty);
-            menu.screen = SCREEN_ROOM;
-            menu.copied = 0;
-        }
-        if (selection == 4) {
-            menu.screen = SCREEN_JOIN;
-            menu.code[0] = 0;
-            g_ui.typed_char = 0;
-        }
-        if (selection == 6) menu.screen = SCREEN_MAIN;
+/* Pick `action`; `dir`: -1 for the previous setting (left), else +1. */
+static void act(int action, int dir) {
+    switch (action) {
+    case DO_SOLO: go(SCREEN_SOLO, SEL_FIRST); break;
+    case DO_MULTI: go(SCREEN_MULTI, SEL_FIRST); break;
+    case DO_OPTIONS: go(SCREEN_OPTIONS, SEL_FIRST); break;
+    case DO_QUIT: g_session.quit = 1; break;
+    case DO_SOUND:
+        if (g_session.sound_on) sound_stop_all();
+        g_session.sound_on = !g_session.sound_on;
         break;
-    case SCREEN_ROOM:
-        if (selection == 5 && net_role() == 0 && net_state() >= NET_WAITING && net_state() != NET_ENDED) {
-            net_platform_copy_link(net_code());
-            if (!net_platform_link_shares()) menu.copied = COPIED_FRAMES;
-        }
-        if (selection == 6) {
-            net_leave();
-            menu.screen = SCREEN_ONLINE;
-        }
+    case DO_MUSIC:
+        if (g_session.music_on) music_stop();
+        g_session.music_on = !g_session.music_on;
+        if (g_session.music_on) music_play("menu");
         break;
-    case SCREEN_JOIN:
-        if (selection == 6) menu.screen = SCREEN_ONLINE;
+    case DO_BACK: back(); break;
+    case DO_NEW_GAME:
+        g_session.num_players = menu.screen == SCREEN_LOCAL ? 2 : 1;
+        menu.done = true;
         break;
-    case SCREEN_MESSAGE:
-        if (selection == 4) back_to_main();
+    case DO_DIFFICULTY:
+        if (menu.screen == SCREEN_ROOM) net_set_settings(net_level(), cycle(net_difficulty(), dir, 4));
+        else g_session.difficulty = (int16_t)cycle(g_session.difficulty, dir, 4);
         break;
+    case DO_PASSWORD:
+        menu.typing = true;
+        menu.wrong = false;
+        menu.password[0] = 0;
+        menu.enter_held = (menu.last_in & INPUT_ENTER) != 0;
+        menu.sel = 5;   /* RETOUR */
+        memset(menu.wobble, 0, sizeof menu.wobble);
+        break;
+    case DO_LOCAL: go(SCREEN_LOCAL, SEL_FIRST); break;
+    case DO_ONLINE: go(SCREEN_ONLINE, SEL_FIRST); break;
+    case DO_CREATE:
+        net_create(0, g_session.difficulty);
+        menu.copied = 0;
+        go(SCREEN_ROOM, SEL_FIRST);
+        break;
+    case DO_JOIN:
+        menu.code[0] = 0;
+        go(SCREEN_JOIN, SEL_FIRST);
+        break;
+    case DO_COPY:
+        net_platform_copy_link(net_code());
+        if (!net_platform_link_shares()) menu.copied = COPIED_FRAMES;
+        break;
+    case DO_START: net_start(); break;
+    case DO_READY: net_set_ready(!net_ready(net_role())); break;
     }
 }
 
-/* A character typed on SCREEN_JOIN: a code letter, Backspace, Enter (join)
- * or Escape (back). */
-static void join_type(void) {
-    uint8_t ch = g_ui.typed_char;
-    g_ui.typed_char = 0;
+/* Return on a password: one of the levels' (where the game starts), the
+ * cheat's (not online), or none (back to level 1); else it's no good. */
+static void password_enter(void) {
+    bool room = menu.screen == SCREEN_ROOM;
+    int level = -1;
+    if (!*menu.password) level = 0;
+    for (int i = 0; level < 0 && *g_passwords[i]; i++)
+        if (strcmp(g_passwords[i], menu.password) == 0) level = LEVELS_PER_PASSWORD * (i + 1) - 1;   /* (0-based) */
+    if (level < 0 && !room && strcmp(menu.password, CHEAT_PASSWORD) == 0) {
+        g_session.cheat = 1;
+    } else if (level < 0) {
+        menu.wrong = true;
+        menu.password[0] = 0;
+        return;
+    } else if (room) {
+        net_set_settings(level, net_difficulty());
+    } else {
+        g_session.start_level = (int16_t)level;
+    }
+    back();
+}
+
+/* A character typed on a screen that takes text: letters, Backspace,
+ * Return (done) or Escape (back). */
+static void type_char(uint8_t ch) {
     if (ch >= 'a' && ch <= 'z') ch = (uint8_t)(ch - 0x20);
-    size_t len = strlen(menu.code);
-    if (ch == 27) {
-        menu.screen = SCREEN_ONLINE;
+    bool code = menu.screen == SCREEN_JOIN && !menu.typing;
+    char *text = code ? menu.code : menu.password;
+    size_t len = strlen(text), max = code ? CODE_LENGTH : 16;
+    if (ch == 0x1b) {
+        back();
     } else if (ch == '\r') {
-        if (len == CODE_LENGTH) {
+        if (menu.enter_held) return;
+        if (!code) {
+            password_enter();
+        } else if (len == CODE_LENGTH) {
             net_join(menu.code);
-            menu.screen = SCREEN_ROOM;
+            go(SCREEN_ROOM, SEL_FIRST);
         }
     } else if (ch == '\b') {
-        if (len) menu.code[len - 1] = 0;
-    } else if (ch >= 'A' && ch <= 'Z' && len < CODE_LENGTH) {
-        menu.code[len] = (char)ch;
-        menu.code[len + 1] = 0;
+        if (len) text[len - 1] = 0;
+    } else if (((ch >= 'A' && ch <= 'Z') || (ch == ' ' && !code)) && len < max) {
+        text[len] = (char)ch;
+        text[len + 1] = 0;
+        menu.wrong = false;
     }
 }
 
-/* A frame of an online screen: false when the menu should wait until
- * everything is released (after a screen change by key). */
-static bool online_input(void) {
+/* A frame's input: the mouse, the keys, typed text. */
+static void menu_input(void) {
     uint8_t in = input_read(0), pressed = in & (uint8_t)~menu.last_in;
     menu.last_in = in;
+    uint8_t nav = in & (INPUT_UP | INPUT_DOWN);   /* held: again and again */
+    if (nav && nav == menu.held) {
+        if (++menu.held_frames >= REPEAT_DELAY && (menu.held_frames - REPEAT_DELAY) % REPEAT_EVERY == 0) pressed |= nav;
+    } else {
+        menu.held = nav;
+        menu.held_frames = 0;
+    }
+    if (!(in & INPUT_ENTER)) menu.enter_held = false;
     if (menu.copied) menu.copied--;
-    int screen = menu.screen;
-    if (g_ui.mouse_left && !menu.clicked) online_click();
-    menu.clicked = g_ui.mouse_left;
-    if (menu.screen == SCREEN_JOIN && screen == SCREEN_JOIN) {
-        if (g_ui.typed_char) join_type();
-    } else {
-        g_ui.typed_char = 0;
-        if (pressed & INPUT_ESCAPE) {   /* back */
-            if (menu.screen == SCREEN_ROOM) {
-                net_leave();
-                menu.screen = SCREEN_ONLINE;
-            } else {
-                back_to_main();
-            }
-        } else if ((pressed & (INPUT_FIRE | INPUT_ENTER)) && menu.screen == SCREEN_MESSAGE) {
-            back_to_main();
-        }
-    }
-    if (menu.screen == SCREEN_ROOM) {
-        if (net_state() == NET_READY) menu.done = true;   /* both players are here: play */
-        if (net_state() == NET_ENDED) {
-            menu.screen = SCREEN_MESSAGE;
-            menu.message = net_end_reason();
-        }
-    }
-    return menu.screen == screen || !(pressed | (in & INPUT_ESCAPE));
-}
-
-/* Tell the platform when the menu starts or stops taking typed text. */
-static void text_entry(bool on) {
-    static bool shown;
-    if (on != shown) device_text_entry(on);
-    shown = on;
-}
-
-static void menu_draw(void) {
-    pump_messages();
-    text_entry(menu.typing || menu.screen == SCREEN_JOIN);
-    int cx = g_ui.mouse_x / 16, cy = g_ui.mouse_y / 16;
-    for (int dx = 0; dx < 3; dx++)
-        for (int dy = 0; dy < 3; dy++) dirty_mark(cx + dx, cy + dy, 3);
-    selection = (g_ui.mouse_y - ITEMS_HIT_TOP) / ITEM_SPACING;
-    redraw_dirty();
-
-    if (menu.screen != SCREEN_MAIN) {
-        online_draw();
-    } else if (!menu.typing) {
-        item("NOUVELLE PARTIE", 0);
-        if (online) item("EN LIGNE", 1);
-        else if (g_session.num_players == 1) item("UN JOUEUR", 1);
-        else if (g_session.num_players == 2) item("DEUX JOUEURS", 1);
-        if ((uint16_t)g_session.difficulty <= 3) item(difficulty_names[g_session.difficulty], 2);
-        item("MOT DE PASSE", 3);
-        item(g_session.sound_on ? "SONS : ACTIFS" : "SONS : NON ACTIFS", 4);
-        item(g_session.music_on && g_session.music_available ? "MUSIQUES : ACTIVES" : "MUSIQUES : NON ACTIVES", 5);
-        item("QUITTER", 6);   /* (Frost Bop: no help screen, "MODE D'EMPLOI" was here) */
-    } else {
-        char line[sizeof menu.password + 1];
-        menu_item_draw("MOT DE PASSE", 0, NO_SELECTION);
-        snprintf(line, sizeof line, "%s?", menu.password);
-        menu_item_draw(line, 2, NO_SELECTION);
-    }
-    sprite_draw(g_big_font, CURSOR_FRAME, g_ui.mouse_x + 6, g_ui.mouse_y + 18, 0, SCREEN_W, true);
-    gfx_flip();
-}
-
-/* A click on menu item `selection`. */
-static void menu_click(void) {
-    switch (selection) {
-    case 0:
-        if (online) {
-            online_open(0);
-            break;
-        }
-        menu.done = true;
-        g_session.start_level = 0;
-        break;
-    case 1:   /* 1 player, 2 players, online (where there is online play) */
-        if (online) {
-            online = false;
-            g_session.num_players = 1;
-        } else if (g_session.num_players == 2 && net_platform_available()) {
-            online = true;
-        } else {
-            g_session.num_players = g_session.num_players == 1 ? 2 : 1;
-        }
-        break;
-    case 2: if (++g_session.difficulty > 3) g_session.difficulty = 0; break;
-    case 3: menu.typing = true; g_ui.typed_char = 0; menu.password[0] = 0; break;
-    case 4:
-        if (g_session.sound_on) {
-            sound_stop_all();
-            g_session.sound_on = 0;
-        } else {
-            g_session.sound_on = 1;
-        }
-        break;
-    case 5:
-        if (!g_session.music_available) break;
-        if (g_session.music_on) {
-            music_stop();
-            g_session.music_on = 0;
-        } else {
-            g_session.music_on = 1;
-            music_play("menu");
-        }
-        break;
-    case 6: g_session.quit = 1; break;
-    }
-}
-
-/* A character typed into the password; true when Enter finished it. */
-static bool menu_type(void) {
     uint8_t ch = g_ui.typed_char;
-    if ((int8_t)ch >= 'a' && (int8_t)ch <= 'z') ch = g_ui.typed_char = (uint8_t)(ch - 0x20);
-    if (ch == '\r') {
-        if (strcmp(menu.password, CHEAT_PASSWORD) == 0) {
-            g_session.cheat = 1;
-        } else {
-            for (int i = 0; *g_passwords[i]; i++)
-                if (strcmp(g_passwords[i], menu.password) == 0) {
-                    int level = LEVELS_PER_PASSWORD * (i + 1) - 1;   /* (0-based) */
-                    if (online) {
-                        online_open(level);
-                    } else {
-                        menu.done = true;
-                        g_session.start_level = (int16_t)level;
-                    }
-                }
-        }
-        menu.typing = false;
-        return true;
-    }
-    size_t len = strlen(menu.password);
-    if (ch == '\b') {
-        if (len) menu.password[len - 1] = 0;
-    } else if ((((int8_t)ch >= 'A' && (int8_t)ch <= 'Z') || ch == ' ') && len < 16) {
-        menu.password[len] = (char)ch;
-        menu.password[len + 1] = 0;
-    }
     g_ui.typed_char = 0;
-    return false;
+
+    Page p = page_build();
+    if (menu.sel == SEL_FIRST || (menu.sel != SEL_NONE && !selectable(&p, menu.sel))) menu.sel = next_selectable(&p, -1, 1);
+    int screen = menu.screen;
+    bool typing = menu.typing;
+
+    if (g_ui.mouse_x != menu.mouse_x || g_ui.mouse_y != menu.mouse_y) {   /* the mouse moved: it selects */
+        menu.mouse_x = g_ui.mouse_x;
+        menu.mouse_y = g_ui.mouse_y;
+        int over = line_at(&p, g_ui.mouse_y);
+        menu.sel = selectable(&p, over) ? over : SEL_NONE;
+    }
+    if (g_ui.mouse_left && !menu.clicked) {
+        int over = line_at(&p, g_ui.mouse_y);
+        if (selectable(&p, over)) {
+            menu.sel = over;
+            if (p.lines[over].kind == LINE_ITEM) act(p.lines[over].action, 1);
+        }
+    }
+    menu.clicked = g_ui.mouse_left;
+    if (menu.screen != screen || menu.typing != typing) return;
+
+    if (p.typing) {   /* (the keys type: Space, Return and Escape are text here) */
+        if (ch) type_char(ch);
+        return;
+    }
+    const Line *line = selectable(&p, menu.sel) ? &p.lines[menu.sel] : NULL;
+    if (pressed & INPUT_ESCAPE) {
+        back();
+    } else if (pressed & (INPUT_FIRE | INPUT_ENTER)) {
+        if (line && line->kind == LINE_ITEM) act(line->action, 1);
+    } else if (pressed & (INPUT_UP | INPUT_DOWN)) {
+        int dir = pressed & INPUT_UP ? -1 : 1;
+        menu.sel = next_selectable(&p, menu.sel == SEL_NONE ? (dir < 0 ? MAX_LINES : -1) : menu.sel, dir);
+    } else if (pressed & (INPUT_LEFT | INPUT_RIGHT)) {   /* a setting: the previous or next one */
+        if (line && line->kind == LINE_ITEM &&
+            (line->action == DO_DIFFICULTY || line->action == DO_SOUND || line->action == DO_MUSIC))
+            act(line->action, pressed & INPUT_LEFT ? -1 : 1);
+    }
+}
+
+/* The room: connected (its first item selected, not RETOUR, which was
+ * the only one while connecting), the game starts, or the room's gone. */
+static void room_watch(void) {
+    if (menu.screen != SCREEN_ROOM) return;
+    if (net_state() == NET_WAITING && !menu.in_room) {
+        menu.in_room = true;
+        if (!menu.typing) menu.sel = SEL_FIRST;
+    }
+    if (net_state() == NET_READY) menu.done = true;
+    if (net_state() == NET_ENDED) {
+        menu.message = net_end_reason();
+        go(SCREEN_MESSAGE, SEL_FIRST);
+    }
+}
+
+static void menu_load(void) {
+    g_big_font->surface = picture_load(g_big_font->name);
+    music_play("menu");
+    for (int row = 0; row < DIRTY_H; row++)
+        for (int col = 0; col < DIRTY_W; col++) dirty_mark(col, row, 2);
+    menu.clicked = false;
+    menu.done = false;
+    g_session.quit = 0;
+    menu.last_in = input_read(0);   /* (keys still down from the game don't count) */
+    menu.mouse_x = g_ui.mouse_x;
+    menu.mouse_y = g_ui.mouse_y;
+    char code[16];
+    if (net_end_reason() != NET_END_NONE) {   /* an online game ended early, or a room failed */
+        menu.message = net_end_reason();
+        go(SCREEN_MESSAGE, SEL_FIRST);
+    } else if (net_platform_take_link(code, sizeof code)) {   /* the page was opened with a room's link */
+        net_join(code);
+        go(SCREEN_ROOM, SEL_FIRST);
+    } else if (menu.screen == SCREEN_ROOM || menu.screen == SCREEN_JOIN || menu.screen == SCREEN_MESSAGE) {
+        go(SCREEN_ONLINE, SEL_FIRST);   /* after an online game */
+    } else {
+        go(menu.screen, SEL_FIRST);     /* the screen the game was started from */
+    }
 }
 
 /* The menu, one frame at a time; done when g_session.quit is 0 (play) or 1 (quit).
@@ -430,66 +575,30 @@ Step menu_step(void) {
         case LOADING:
             if (screen_picture_load(&menu.load, "menu.png", &menu_bg) == STEP_WAIT) return STEP_WAIT;
             menu_load();
-            menu.phase = DRAW;
+            menu.phase = RUN;
             break;
-        case DRAW:
-            menu_draw();
-            menu.phase = INPUT;
-            return STEP_WAIT;
-        case INPUT:
-            menu.phase = DRAW;
-            if (menu.screen != SCREEN_MAIN) {
-                if (!online_input()) menu.phase = TYPED;   /* wait until the key's released */
-            } else if (!menu.typing) {
-                uint8_t in = input_read(0);
-                menu.last_in = in;
-                if (in & INPUT_ESCAPE) {
-                    menu.phase = ESCAPED;
-                    break;
-                }
-                if (in & (INPUT_FIRE | INPUT_ENTER)) {
-                    if (online) {
-                        online_open(g_session.start_level);
-                        menu.phase = TYPED;
-                        break;
-                    }
-                    menu.done = true;
-                }
-                if (!g_ui.mouse_left) {
-                    menu.clicked = false;
-                } else if (!menu.clicked) {
-                    menu.clicked = true;
-                    menu_click();
-                }
-            } else if (g_ui.typed_char && menu_type()) {
-                menu.phase = TYPED;
+        case RUN: {
+            pump_messages();
+            menu_input();
+            room_watch();
+            if (menu.done || g_session.quit) {
+                menu.phase = LEAVE;
                 break;
             }
-            if (menu.done || g_session.quit) menu.phase = LEAVE;
-            break;
-        case ESCAPED:
-            pump_messages();
-            if (input_read(0) | g_ui.mouse_left) return STEP_WAIT;
-            g_session.quit = 1;
-            menu.clicked = false;
-            menu.phase = LEAVE;
-            break;
-        case TYPED:
-            if (input_read(0) | g_ui.mouse_left) {
-                pump_messages();
-                return STEP_WAIT;
-            }
-            g_ui.typed_char = 0;
-            menu.phase = menu.done ? LEAVE : DRAW;
-            break;
+            Page p = page_build();
+            if (menu.sel == SEL_FIRST) menu.sel = next_selectable(&p, -1, 1);
+            page_draw(&p);
+            return STEP_WAIT;
+        }
         case LEAVE:
             pump_messages();
             if (input_read(0) | g_ui.mouse_left) return STEP_WAIT;
-            if (menu.done && online && net_state() != NET_READY) {   /* the room failed meanwhile */
+            g_ui.typed_char = 0;
+            if (menu.done && menu.screen == SCREEN_ROOM && net_state() != NET_READY) {   /* the room failed meanwhile */
                 menu.done = false;
-                menu.screen = SCREEN_MESSAGE;
                 menu.message = net_end_reason() ? net_end_reason() : NET_END_LOST;
-                menu.phase = DRAW;
+                go(SCREEN_MESSAGE, SEL_FIRST);
+                menu.phase = RUN;
                 break;
             }
             text_entry(false);

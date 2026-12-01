@@ -435,6 +435,16 @@ int net_end_reason(void);
 const char *net_code(void);   /* the room's code (NET_WAITING on) */
 int net_role(void);           /* 0: created the room (player 1); 1: joined it (player 2) */
 int net_level(void), net_difficulty(void), net_delay(void);
+enum { NET_PLAYERS = 2 };     /* the most in a room */
+/* In the room, before the game (NET_WAITING): the players there, whether
+ * each is ready (player 0, the host, always is), and whether the host can
+ * start (everyone's ready). */
+int net_players(void);
+bool net_ready(int player);
+bool net_can_start(void);
+void net_set_settings(int level, int difficulty);   /* the host: the room's new settings */
+void net_set_ready(bool ready);                     /* a guest: ready to play with the room's settings */
+void net_start(void);                               /* the host: start (if net_can_start) */
 bool net_playing(void);
 bool net_waiting(void);       /* playing, but waiting for the other player's input */
 void net_create(int level, int difficulty);   /* a new room */
@@ -450,7 +460,9 @@ void net_frame_end(void);
 uint8_t net_input(int player);   /* player 0 or 1's input for this frame */
 uint64_t net_level_seed(void);   /* the random seed for the next level, the same on both sides */
 /* From the platform layer, between frames: */
-void net_on_room(int role, const char *code, int level, int difficulty);
+void net_on_room(int role, const char *code, int level, int difficulty, int settings_n);
+void net_on_settings(int level, int difficulty, int settings_n);
+void net_on_players(int players, unsigned ready);   /* ready: bit i for player i */
 void net_on_start(uint32_t seed, int delay);
 void net_on_data(const uint8_t *data, int n);
 void net_on_closed(int why);                   /* NET_END_* */

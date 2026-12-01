@@ -4,8 +4,11 @@
  * input every frame, they play the same game; only the input crosses the
  * network.
  *
- * The room (server/room.js) pairs the players and starts them with a seed
- * and an input delay D. Online frames count from the start of the game.
+ * The room (server/room.js) is a lobby until the game starts: the host
+ * (player 1) changes its settings, the guest (player 2) says when they're
+ * ready, and the host starts it (text messages, net_set_settings,
+ * net_set_ready, net_start). The room then starts both with a seed and an
+ * input delay D. Online frames count from the start of the game.
  * Before frame f, each side reads its own player's keys (player 1's keys
  * and the first gamepad) and sends them as the input for frame f + D. Frame f
  * runs once both players' input for it is known; until then the game waits
@@ -48,6 +51,9 @@ static struct {
     int role;                   /* 0 host (player 1), 1 guest (player 2) */
     char code[8];
     int level, difficulty;      /* the room's: start level (0-based), difficulty */
+    int settings_n;             /* their number (the room counts their changes) */
+    int players;                /* in the room (player 1 first) */
+    uint8_t ready;              /* bit i: player i + 1 is ready */
     uint32_t seed;
     int delay;                  /* frames between reading input and using it */
     uint32_t frame;             /* the online frame running or about to run */
@@ -73,6 +79,14 @@ int net_role(void) { return net.role; }
 int net_level(void) { return net.level; }
 int net_difficulty(void) { return net.difficulty; }
 int net_delay(void) { return net.delay; }
+int net_players(void) { return net.state == NET_WAITING ? net.players : 0; }
+bool net_ready(int player) { return net_players() > player && (net.ready >> player & 1); }
+bool net_can_start(void) {
+    if (net.state != NET_WAITING || net.role != 0 || net.players < 2) return false;
+    for (int i = 1; i < net.players; i++)
+        if (!net_ready(i)) return false;
+    return true;
+}
 bool net_playing(void) { return net.state == NET_PLAYING; }
 bool net_waiting(void) { return net.state == NET_PLAYING && net.stalled > 0; }
 
@@ -148,6 +162,29 @@ void net_leave(void) {
     reset(NET_OFF);
 }
 
+/* ------------------------------------------------------------- the lobby */
+void net_set_settings(int level, int difficulty) {
+    if (net.state != NET_WAITING || net.role != 0) return;
+    net.level = level;
+    net.difficulty = difficulty;
+    net.ready &= 1;   /* the others haven't seen these (the room says so too) */
+    char msg[80];
+    snprintf(msg, sizeof msg, "{\"t\":\"settings\",\"level\":%d,\"difficulty\":%d}", level, difficulty);
+    net_platform_send_text(msg);
+}
+
+void net_set_ready(bool ready) {
+    if (net.state != NET_WAITING || net.role == 0) return;
+    net.ready = (uint8_t)(ready ? net.ready | 1 << net.role : net.ready & ~(1 << net.role));
+    char msg[80];
+    snprintf(msg, sizeof msg, "{\"t\":\"ready\",\"ready\":%s,\"n\":%d}", ready ? "true" : "false", net.settings_n);
+    net_platform_send_text(msg);
+}
+
+void net_start(void) {
+    if (net_can_start()) net_platform_send_text("{\"t\":\"start\"}");
+}
+
 /* --------------------------------------------------------------- sending */
 static void put32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24);
@@ -182,13 +219,29 @@ static void check_put(uint32_t frame, int who, uint32_t hash) {
 }
 
 /* ------------------------------------------------- from the platform layer */
-void net_on_room(int role, const char *code, int level, int difficulty) {
+void net_on_room(int role, const char *code, int level, int difficulty, int settings_n) {
     if (net.state != NET_CONNECTING) return;
     net.role = role ? 1 : 0;
     snprintf(net.code, sizeof net.code, "%s", code);
     net.level = level;
     net.difficulty = difficulty;
+    net.settings_n = settings_n;
+    net.players = net.role + 1;
+    net.ready = 1;
     net.state = NET_WAITING;
+}
+
+void net_on_settings(int level, int difficulty, int settings_n) {
+    if (net.state != NET_WAITING) return;
+    net.level = level;
+    net.difficulty = difficulty;
+    net.settings_n = settings_n;
+}
+
+void net_on_players(int players, unsigned ready) {
+    if (net.state != NET_WAITING) return;
+    net.players = players < 1 ? 1 : players > NET_PLAYERS ? NET_PLAYERS : players;
+    net.ready = (uint8_t)(ready & ((1u << net.players) - 1));
 }
 
 void net_on_start(uint32_t seed, int delay) {

@@ -9,6 +9,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 
 import { sleep } from "./browser.mjs";
+import { ROOM, createRoom, line, roomLine, toOnline } from "./menu.mjs";
 import { startSite } from "./site.mjs";
 
 let site, browser, base;
@@ -123,11 +124,25 @@ test("a quick tap still reaches the game", { timeout: 60_000 }, async () => {
 
 test("the menu works by touch: creating a room", { timeout: 60_000 }, async () => {
     const page = await openGame(PHONE_LANDSCAPE);
-    const item = n => page.tapGame(320, 296 + 24 * n);
-    await item(1);   /* DEUX JOUEURS */
-    await item(1);   /* EN LIGNE */
-    await item(0);   /* the online screen */
-    await item(3);   /* CREER UNE SALLE */
+    await createRoom(page, (x, y) => page.tapGame(x, y));
+    await page.close();
+});
+
+test("the menu works by the on-screen buttons: the pad moves, fire picks", { timeout: 60_000 }, async () => {
+    const page = await openGame(PHONE_LANDSCAPE);
+    const pad = await page.rect("#t-pad"), c = centre(pad), reach = pad.width * 0.4;
+    const fire = centre(await page.rect("#t-fire"));
+    const press = async (x, y) => {
+        await page.touch("touchStart", [{ x, y }]);
+        await sleep(150);   /* (a frame or more) */
+        await page.touch("touchEnd", []);
+        await sleep(150);
+    };
+    await press(c.x, c.y + reach);   /* down: MULTIJOUEUR */
+    await press(fire.x, fire.y);
+    await press(c.x, c.y + reach);   /* down: EN LIGNE */
+    await press(fire.x, fire.y);
+    await press(fire.x, fire.y);     /* CREER UNE SALLE (the first item) */
     await page.waitFor("Module.fbNet.room && Module.fbNet.room.code", 10_000, "a room");
     await page.close();
 });
@@ -234,31 +249,25 @@ test("held upright, a hint says to turn the phone; a tap puts it away", { timeou
     await wide.close();
 });
 
-/* Menu item n by touch. */
-const item = (page, n) => page.tapGame(320, 296 + 24 * n);
-async function toOnline(page) {
-    await item(page, 1);   /* DEUX JOUEURS */
-    await item(page, 1);   /* EN LIGNE */
-    await item(page, 0);   /* the online screen */
-}
+const taps = page => (x, y) => page.tapGame(x, y);
 
 test("the room's code typed with the phone's keyboard; the link goes to the share sheet", { timeout: 90_000 }, async () => {
     const host = await openGame(PHONE_LANDSCAPE);
-    await toOnline(host);
+    await toOnline(host, taps(host));
     assert.equal(await host.rect("#t-text"), null, "no text field on a screen without typing");
-    await item(host, 3);   /* CREER UNE SALLE */
+    await host.tapGame(...line(0));   /* CREER UNE SALLE */
     await host.waitFor("Module.fbNet.room && Module.fbNet.room.code", 10_000, "a room");
     const code = await host.eval("Module.fbNet.room.code");
     await host.eval(`window.shared = []; navigator.share = data => (window.shared.push(data), Promise.resolve());`);
-    await item(host, 5);   /* PARTAGER LE LIEN */
+    await host.tapGame(...roomLine(ROOM.LINK));   /* PARTAGER LE LIEN */
     await host.waitFor("window.shared.length", 5000, "the share sheet");
     const shared = await host.eval("window.shared[0]");
     assert.equal(shared.url, `${base}/?salle=${code}`);
     assert.match(shared.text, new RegExp(code));
 
     const guest = await openGame(PHONE_LANDSCAPE);
-    await toOnline(guest);
-    await item(guest, 4);   /* REJOINDRE UNE SALLE */
+    await toOnline(guest, taps(guest));
+    await guest.tapGame(...line(1));   /* REJOINDRE UNE SALLE */
     await guest.waitFor("document.getElementById('t-text').getClientRects().length > 0", 5000, "the text field");
     const field = await guest.rect("#t-text");
     for (const id of ["#t-full", "#t-gear", "#t-quit"]) assert.ok(!overlap(field, await guest.rect(id)), `not over ${id}`);

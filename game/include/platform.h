@@ -71,12 +71,14 @@ void music_audio_stop(void);
 /* ------------------------------------------------------------------ online */
 /* The connection to an online room (net_link.c; net.c uses it): a WebSocket
  * to `path` on the page's server, whose control messages the platform
- * handles (answering pings) and reports with net_on_room/start/closed; binary
- * messages go both ways (net_platform_send, net_on_data). Only the web
- * version has it. */
+ * handles (answering pings) and reports with net_on_room/settings/players/
+ * start/closed; the lobby's messages to the room are text (JSON,
+ * net_platform_send_text); binary messages go both ways (net_platform_send,
+ * net_on_data). Only the web version has it. */
 bool net_platform_available(void);
 void net_platform_connect(const char *path);
 void net_platform_send(const uint8_t *data, int n);
+void net_platform_send_text(const char *text);
 void net_platform_close(void);   /* no more net_on_*() calls after this */
 /* The room code in the page's link (?salle=CODE), once; false if none. */
 bool net_platform_take_link(char *code, int size);

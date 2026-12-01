@@ -60,6 +60,8 @@ extern int stub_net_connects, stub_net_closes;
 extern uint8_t stub_net_sent[64][16];
 extern int stub_net_sent_len[64], stub_net_sent_n;
 extern bool stub_net_waiting;
+extern char stub_net_text[8][96];                /* net_platform_send_text's (the first 8) */
+extern int stub_net_texts;
 extern int stub_vibrations, stub_vibration_ms;   /* device_vibrate */
 extern int stub_fire_button;                     /* device_fire_button's last, -1 if none */
 void stub_net_reset(void);

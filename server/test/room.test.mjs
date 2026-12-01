@@ -54,12 +54,24 @@ async function createRoom(level = 14, difficulty = 1, version = "") {
     return { host, room };
 }
 
+/* The guest says they're ready (for the settings they were last told about), the host starts. */
+async function start(host, guest) {
+    const settings = guest.messages.filter(m => m.t === "room" || m.t === "settings").at(-1) ?? await guest.type("room");
+    guest.send(JSON.stringify({ t: "ready", ready: true, n: settings.n }));
+    await host.next(m => m.t === "players" && m.players[1]?.ready, "the guest ready");
+    host.send(JSON.stringify({ t: "start" }));
+    return Promise.all([host.type("start"), guest.type("start")]);
+}
+
 async function startedRoom() {
     const { host, room } = await createRoom();
     const guest = new Player(`/api/salle/${room.code}`);
-    const [hs, gs] = await Promise.all([host.type("start"), guest.type("start")]);
+    const [hs, gs] = await start(host, guest);
     return { host, guest, room, hs, gs };
 }
+
+/* The last "players" message: each player's readiness. */
+const lastPlayers = p => p.messages.filter(m => m.t === "players").at(-1)?.players.map(q => q.ready);
 
 const quietly = p => p.catch(() => {});
 
@@ -102,7 +114,8 @@ test("plain requests get HTTP errors", async () => {
 test("creating a room: a code and the settings", async () => {
     const { host, room } = await createRoom(14, 3);
     assert.match(room.code, /^[A-HJ-NP-Z]{5}$/);
-    assert.deepEqual({ ...room, code: 0 }, { t: "room", role: "host", code: 0, level: 14, difficulty: 3 });
+    assert.deepEqual({ ...room, code: 0 }, { t: "room", role: "host", code: 0, level: 14, difficulty: 3, n: 0 });
+    assert.deepEqual((await host.type("players")).players, [{ ready: true }]);   /* (the host's always ready) */
     await host.close();
 });
 
@@ -145,8 +158,8 @@ test("binary data before the start, or too big, isn't relayed", async () => {
     host.send(new Uint8Array([1, 1, 1]));   /* nobody to send it to yet */
     const guest = new Player(`/api/salle/${room.code}`);
     await guest.type("room");
-    guest.send(new Uint8Array([7]));        /* joined, but still being pinged: not started */
-    await Promise.all([host.type("start"), guest.type("start")]);
+    guest.send(new Uint8Array([7]));        /* joined, not started */
+    await start(host, guest);
     host.send(new Uint8Array(1025));        /* too big */
     host.send(new Uint8Array([5]));
     guest.send(new Uint8Array([8]));
@@ -174,7 +187,7 @@ test("an unknown code: room not found", async () => {
     assert.equal(await p.closed, 4004);
 });
 
-test("when the guest leaves, the host is told and the room closes", async () => {
+test("when the guest leaves a started game, the host is told and the room closes", async () => {
     const { host, guest, room } = await startedRoom();
     await guest.close();
     await host.type("left");
@@ -220,7 +233,7 @@ test("only the same game version can join", async () => {
     assert.equal((await none.type("error")).error, "version");
     await quietly(none.closed);
     const same = new Player(`/api/salle/${room.code}?v=abc123`);
-    await Promise.all([host.type("start"), same.type("start")]);
+    await start(host, same);
     host.close();
     await same.closed;
 });
@@ -234,4 +247,90 @@ test("away and back are passed on to the other player", async () => {
     assert.equal(guest.messages.some(m => m.t === "away"), false, "not sent back to the sender");
     host.close();
     await guest.closed;
+});
+
+/* ---------------------------------------------------------------- the lobby */
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+
+test("the game starts when the host starts it, once the guest is ready", async () => {
+    const { host, room } = await createRoom();
+    const guest = new Player(`/api/salle/${room.code}`);
+    await guest.type("room");
+    await host.next(m => m.t === "players" && m.players.length === 2, "the guest");
+    assert.deepEqual(lastPlayers(host), [true, false]);
+    host.send(JSON.stringify({ t: "start" }));   /* too early: the guest isn't ready */
+    await sleepMs(500);
+    guest.send(JSON.stringify({ t: "ready", ready: true, n: 0 }));
+    await host.next(m => m.t === "players" && m.players[1]?.ready, "the guest ready");
+    await sleepMs(300);
+    assert.equal(host.messages.some(m => m.t === "start") || guest.messages.some(m => m.t === "start"), false,
+                 "the early start isn't kept");
+    guest.send(JSON.stringify({ t: "ready", ready: false, n: 0 }));
+    await host.next(m => m.t === "players" && m.players[1]?.ready === false && host.messages.filter(x => x.t === "players").length >= 4,
+                    "the guest not ready again");
+    guest.send(JSON.stringify({ t: "start" }));   /* only the host starts */
+    await sleepMs(300);
+    assert.equal(guest.messages.some(m => m.t === "start"), false);
+    const [hs, gs] = await start(host, guest);
+    assert.deepEqual(hs, gs);
+    host.close();
+    await guest.closed;
+});
+
+test("the host changes the settings: both are told, and the guest isn't ready any more", async () => {
+    const { host, room } = await createRoom(0, 1);
+    const guest = new Player(`/api/salle/${room.code}`);
+    await guest.type("room");
+    guest.send(JSON.stringify({ t: "ready", ready: true, n: 0 }));
+    await host.next(m => m.t === "players" && m.players[1]?.ready, "the guest ready");
+    host.send(JSON.stringify({ t: "settings", level: 14, difficulty: 3 }));
+    for (const p of [host, guest])
+        assert.deepEqual(await p.type("settings"), { t: "settings", level: 14, difficulty: 3, n: 1 });
+    await guest.next(m => m.t === "players" && m.players[1]?.ready === false, "not ready");
+    guest.send(JSON.stringify({ t: "ready", ready: true, n: 0 }));   /* ready for the old settings: ignored */
+    guest.send(JSON.stringify({ t: "settings", level: 2, difficulty: 0 }));   /* only the host's count */
+    for (const bad of [{ level: 100, difficulty: 0 }, { level: 1, difficulty: 4 }, { level: -1, difficulty: 0 }, { level: "1", difficulty: 0 }])
+        host.send(JSON.stringify({ t: "settings", ...bad }));
+    await sleepMs(500);
+    assert.deepEqual(lastPlayers(host), [true, false]);
+    assert.equal(guest.messages.filter(m => m.t === "settings").length, 1);
+    const [hs] = await start(host, guest);   /* ready for settings 1 */
+    assert.ok(hs.seed >= 0);
+    host.send(JSON.stringify({ t: "settings", level: 3, difficulty: 0 }));   /* started: too late */
+    await sleepMs(300);
+    assert.equal(guest.messages.filter(m => m.t === "settings").length, 1);
+    host.close();
+    await guest.closed;
+});
+
+test("a guest who leaves before the start frees the place for another", async () => {
+    const { host, room } = await createRoom();
+    const first = new Player(`/api/salle/${room.code}`);
+    await first.type("room");
+    first.send(JSON.stringify({ t: "ready", ready: true, n: 0 }));
+    await host.next(m => m.t === "players" && m.players[1]?.ready, "the guest ready");
+    host.send(JSON.stringify({ t: "start" }));
+    await first.close();
+    await host.next(m => m.t === "players" && m.players.length === 1 && host.messages.filter(x => x.t === "players").length >= 3,
+                    "the guest gone");
+    assert.equal(host.messages.some(m => m.t === "left"), false, "the room stays");
+    const second = new Player(`/api/salle/${room.code}`);
+    assert.equal((await second.type("room")).role, "guest");
+    await host.next(m => m.t === "players" && m.players.length === 2 && host.messages.filter(x => x.t === "players").length >= 4,
+                    "the new guest");
+    assert.deepEqual(lastPlayers(host), [true, false]);
+    await sleepMs(300);
+    assert.equal(second.messages.some(m => m.t === "start"), false, "the host's start was for the guest who left");
+    await start(host, second);
+    host.close();
+    await second.closed;
+});
+
+test("when the host leaves before the start, the guest is told", async () => {
+    const { host, room } = await createRoom();
+    const guest = new Player(`/api/salle/${room.code}`);
+    await guest.type("room");
+    await host.close();
+    await guest.type("left");
+    assert.equal(await guest.closed, 4000);
 });

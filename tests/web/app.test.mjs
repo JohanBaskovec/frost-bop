@@ -6,6 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 
 import { sleep } from "./browser.mjs";
+import { createRoom, readyAndStart } from "./menu.mjs";
 import { startSite } from "./site.mjs";
 
 let site, browser, base;
@@ -29,12 +30,6 @@ async function openGame(query = "", options = {}) {
     await page.waitFor("document.body.classList.contains('playing')", 30_000, "the game to start");
     await sleep(1500);
     return page;
-}
-
-async function createRoom(page) {
-    for (const n of [1, 1, 0, 3]) await page.click(320, 296 + 24 * n);   /* DEUX JOUEURS, EN LIGNE, NOUVELLE PARTIE, CREER UNE SALLE */
-    await page.waitFor("Module.fbNet.room && Module.fbNet.room.code", 10_000, "the room's code");
-    return page.eval("Module.fbNet.room.code");
 }
 
 /* Escape, held a while: a quick press can fall in a pause (waiting for the other player), when no frame sees it. */
@@ -82,6 +77,7 @@ test("another version of the game can't join", { timeout: 120_000 }, async () =>
     await sleep(500);
     assert.deepEqual(host.logged(STARTED), [], "the host still waits");
     const same = await openGame(`&salle=${code}`);
+    await readyAndStart(host, same);
     await Promise.all([host.waitForLog(STARTED, 15_000), same.waitForLog(STARTED, 15_000)]);
     for (const p of [old, same, host]) await p.close();
 });
@@ -93,6 +89,7 @@ test("a player who stops answering is given up on", { timeout: 60_000 }, async (
     const host = await openGame("", SHORT_WAITS);
     const code = await createRoom(host);
     const guest = await openGame(`&salle=${code}`, SHORT_WAITS);
+    await readyAndStart(host, guest);
     await Promise.all([host.waitForLog(STARTED, 15_000), guest.waitForLog(STARTED, 15_000)]);
     await sleep(1000);
     await guest.eval("Module.fbNet.send = () => {}");   /* its game's data stops coming, but it's still connected */
@@ -107,6 +104,7 @@ test("the other player away: they're waited for longer, and the game goes on whe
     const host = await openGame("", SHORT_WAITS);
     const code = await createRoom(host);
     const guest = await openGame(`&salle=${code}`, SHORT_WAITS);
+    await readyAndStart(host, guest);
     await Promise.all([host.waitForLog(STARTED, 15_000), guest.waitForLog(STARTED, 15_000)]);
     await sleep(2000);
 

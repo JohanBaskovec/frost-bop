@@ -23,8 +23,16 @@ Presets (`CMakePresets.json`): `default` (`build/`), `debug`, `asan`
 ### Playing
 
 Player 1: arrows, Space to fire, Return. Player 2: E S D F, Shift to fire.
-Escape leaves a game or quits from the menu; the mouse picks menu items.
 Gamepads 1 and 2 control players 1 and 2. Alt+Enter toggles fullscreen.
+Escape leaves a game.
+
+The menu: UN JOUEUR, MULTIJOUEUR (LOCAL: two players on this computer, or
+EN LIGNE), OPTIONS (sounds and music) and QUITTER. A one-player or local
+game has its difficulty (NIVEAU) and a password, which sets the level it
+starts from (DEPART; an empty one goes back to level 1). Pick items with
+the mouse, or with player 1's keys or the first gamepad: up and down to
+move, fire or Return to pick, left and right to change a setting; Escape
+goes back (and quits from the main screen).
 
 On touch screens, the web version has on-screen buttons beside the picture
 (under it, held upright, with a hint to turn the phone): a pad on the left
@@ -33,8 +41,9 @@ right (it shows the shot: the harpoon, or three bullets while the player
 has the laser bonus), fullscreen and the buttons' settings (size, opacity, left-handed:
 kept in the browser) at the top left, and a cross at the top right (tap it
 twice: Escape, which leaves the game, or quits from the menu back to the
-start page). They play player 1; tapping the picture picks menu items, and
-a text field brings up the phone's keyboard for passwords and room codes.
+start page). They play player 1 and work the menu (as do taps on the
+picture), and a text field brings up the phone's keyboard for passwords
+and room codes.
 Being hit makes the phone vibrate (where the browser can), and the screen
 stays on while the game is open.
 
@@ -44,13 +53,15 @@ an iPhone, Share then Add to Home Screen). Its service worker
 starts at once, even offline; a new version is fetched in the background
 and used from the next start.
 
-**Online (web version):** click the players item until it says EN LIGNE,
-then NOUVELLE PARTIE (or type a password to start from its level). CREER
-UNE SALLE gives a room code and COPIER LE LIEN a link to send (PARTAGER LE
-LIEN on phones: the share sheet); the other
-player opens the link, or picks REJOINDRE UNE SALLE and types the code. The
-game starts when both are there: the room's creator is player 1, the other
-player 2, each with their own player 1 keys or first gamepad. Inputs take
+**Online (web version):** MULTIJOUEUR, EN LIGNE, then CREER UNE SALLE,
+which gives a room code and COPIER LE LIEN a link to send (PARTAGER LE LIEN
+on phones: the share sheet); the other player opens the link, or picks
+REJOINDRE UNE SALLE and types the code. In the room, its creator (player 1)
+sets the difficulty and a password (the starting level) and sees who's
+there; the other player (player 2) says they're ready with PRET (changing
+the settings makes them say it again), and the creator then starts with
+COMMENCER. If the other player leaves before that, someone else can join.
+Each plays with their own player 1 keys or first gamepad. Inputs take
 effect a few frames later (more on slower connections); the game pauses
 when the other player's input is late, and ends after 30 seconds without
 it, or 3 minutes if they've switched to another app. Both players need the
@@ -87,7 +98,7 @@ cmake --build --preset default && ctest --preset default
   `FB_SCREENSHOT=<frame>:shot.bmp` to see it. The replays cover the menu
   (passwords, sound and music), one and two players, normal and expert,
   game over, and all 50 levels (skipped with the cheat) and the harder
-  second round after them. `ctest --preset default -LE replay` leaves them
+  second round after them, with the menu worked by mouse and by keys. `ctest --preset default -LE replay` leaves them
   out.
 
 After a change that's *meant* to change what the game shows or plays, the
@@ -104,11 +115,12 @@ it locally with `wrangler dev` (needs Node.js 22+; Wrangler is downloaded
 the first time). The online play tests run the web version (build it
 first, see below) in headless Chrome: two players create and join rooms
 through the game's menu, play, and must see the same game throughout
-(their state hashes are compared every second); also links, a player
-leaving, and rooms that are full or don't exist. Other tests there check
+(their state hashes are compared every second); also the room before the
+game (settings, ready, start, a player leaving and another joining), links,
+a player leaving, and rooms that are full or don't exist. Other tests there check
 the on-screen buttons on emulated phones and tablets (never over the
 picture, they press the game's keys, the cross, settings, keyboard and
-sharing), and the app: offline starts, the version check, the other player
+sharing, the menu by the on-screen buttons), and the app: offline starts, the version check, the other player
 away, the screen kept on:
 
 ```sh
@@ -164,4 +176,4 @@ secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 | `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
 | `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, the app's service worker (`sw.js`), manifest and icons (`icons/`, from `data/menu.png`'s logo), `stage.mjs` (the site's files) and `deploy.sh` (Cloudflare) |
 | `server/` | the Cloudflare Worker for online play: `worker.js` (routes), `room.js` (a room, one Durable Object each, and its messages), `protocol.js`, `test/` |
-| `tests/` | the unit tests (`test_*.c`, list in `tests.h`); `web/`: the web version's tests in headless Chrome (`online`, `touch`, `app`; `browser.mjs` drives it, `wrangler.mjs` runs the room server) |
+| `tests/` | the unit tests (`test_*.c`, list in `tests.h`); `web/`: the web version's tests in headless Chrome (`online`, `touch`, `app`; `browser.mjs` drives it, `menu.mjs` works the game's menu, `wrangler.mjs` runs the room server) |
