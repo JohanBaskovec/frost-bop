@@ -92,7 +92,7 @@
   #t-pad span { display: flex; align-items: center; justify-content: center; border-radius: 30%; pointer-events: none; }
   #t-pad span svg { width: 60%; height: 60%; }
   #t-pad .up { grid-area: 1 / 2; } #t-pad .left { grid-area: 2 / 1; } #t-pad .right { grid-area: 2 / 3; } #t-pad .down { grid-area: 3 / 2; }
-  /* The fire button: an icy button with the shot the player fires on it (the game's own sprites, fireIcons) */
+  /* The fire button: an icy button with the shot the player fires on it: the harpoon, or the laser (showFire) */
   #t-fire { width: var(--fire); height: var(--fire); border-radius: 50%; padding: 0; overflow: hidden;
             background: radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 32%),
                         radial-gradient(circle at 50% 55%, rgba(215, 245, 255, 0.92), rgba(110, 185, 235, 0.92) 75%);
@@ -101,11 +101,10 @@
   #t-fire.on { transform: scale(0.94);
                background: radial-gradient(circle at 50% 55%, rgba(170, 225, 255, 0.95), rgba(60, 140, 215, 0.95) 75%);
                box-shadow: inset 0 7px 14px rgba(20, 60, 140, 0.6), 0 0 24px rgba(170, 235, 255, 0.95); }
-  #t-fire img { display: block; margin: auto; height: 76%; image-rendering: pixelated; pointer-events: none;
-                filter: drop-shadow(0 1px 1px rgba(0, 30, 90, 0.5)); }
+  #t-fire svg { width: 70%; height: 70%; color: #1d4f8f; }
   #t-fire.laser { border-color: rgba(255, 235, 120, 1); box-shadow: inset 0 -7px 12px rgba(30, 90, 170, 0.55), 0 0 18px rgba(255, 225, 110, 0.75); }
-  #t-fire.laser img { height: 54%; }
-  #t-fire svg { color: #1d4f8f; }
+  #t-fire .f-laser, #t-fire.laser .f-harpoon { display: none; }
+  #t-fire.laser .f-laser { display: block; }
   @media (orientation: landscape) {
     body.touch.playing { --side: calc(clamp(150px, 15vw, 190px) * var(--scale, 1)); --pad: min(calc(var(--side) - 16px), calc(54dvh * var(--scale, 1)));
                          --fire: min(calc(var(--side) - 36px), calc(38dvh * var(--scale, 1))); }
@@ -163,7 +162,7 @@
       <span class="right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span>
       <span class="down"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></span>
     </div>
-    <button id="t-fire" aria-label="Tir"><svg viewBox="0 0 24 24"><path d="M12 20V5M7 10l5-5 5 5"/></svg><img alt="" hidden></button>
+    <button id="t-fire" aria-label="Tir"><svg class="f-harpoon" aria-hidden="true" viewBox="-6 -12 112 112"><g transform="translate(0 100) scale(1 -1)" fill="currentColor" stroke="currentColor"><polygon points="50.0,38.0 61.6,25.1 64.1,40.1 75.1,42.5 68.7,53.7 85.5,63.3 69.1,68.0 69.9,80.7 56.5,74.9 50.0,95.0 42.5,77.7 30.1,80.7 33.5,66.5 14.5,63.3 28.3,53.2 24.9,42.5 37.8,42.4 38.4,25.1" fill="none" stroke-width="7" stroke-linejoin="miter" stroke-miterlimit="10"/><rect x="44.5" y="0" width="11" height="57" stroke="none"/><circle cx="50" cy="57" r="11" stroke="none"/></g></svg><svg class="f-laser" aria-hidden="true" viewBox="0 0 100 100"><g fill="currentColor" stroke="none"><path d="M20,16 C23,21 27,28 27,37 L27,54 L13,54 L13,37 C13,28 17,21 20,16 Z"/><rect x="12.5" y="56.5" width="15" height="4.5" rx="0.8"/><polygon points="13.0,64 16.6,64 14.0,79"/><polygon points="16.4,64 20.0,64 17.9,89"/><polygon points="20.0,64 23.6,64 22.1,89"/><polygon points="23.4,64 27.0,64 26.0,79"/><path d="M50,3 C53,8 57,15 57,24 L57,41 L43,41 L43,24 C43,15 47,8 50,3 Z"/><rect x="42.5" y="43.5" width="15" height="4.5" rx="0.8"/><polygon points="43.0,51 46.6,51 44.0,66"/><polygon points="46.4,51 50.0,51 47.9,76"/><polygon points="50.0,51 53.6,51 52.1,76"/><polygon points="53.4,51 57.0,51 56.0,66"/><path d="M80,16 C83,21 87,28 87,37 L87,54 L73,54 L73,37 C73,28 77,21 80,16 Z"/><rect x="72.5" y="56.5" width="15" height="4.5" rx="0.8"/><polygon points="73.0,64 76.6,64 74.0,79"/><polygon points="76.4,64 80.0,64 77.9,89"/><polygon points="80.0,64 83.6,64 82.1,89"/><polygon points="83.4,64 87.0,64 86.0,79"/></g></svg></button>
   </div>
   <div id="waiting">En attente de l'autre joueur…</div>
   <pre id="log"></pre>
@@ -311,45 +310,13 @@ function padAim(e) {
 }
 const padFinger = holdButton(pad, padAim, () => padSet({}));
 
-/* The fire button's pictures, made from the game's sprites (bobbles.png, its frames in sprites.json; magenta
- * is see-through): the ice rope under the harpoon's head, or with the laser bonus three laser bolts. The game
- * says which (fbFireButton: game.h's FIRE_*). */
+/* The fire button shows the shot this device's player fires (the game says, fbFireButton: game.h's FIRE_*):
+ * the harpoon bursting up on its rope, or with the laser bonus three bullets. */
 const FIRE_HARPOON = 0, FIRE_LASER = 1;
-const SPRITE = { ROPE: 0, LASER: 1, HARPOON_HEAD: 5 };   /* (draw.c's FRAME_*; the head at its biggest) */
-const fireIcons = { urls: null, shown: FIRE_HARPOON };
-async function makeFireIcons() {
-  const read = name => Module.FS.readFile("/fb/data/" + name);
-  const sheet = JSON.parse(new TextDecoder().decode(read("sprites.json"))).sheets.bobbles;
-  const image = await createImageBitmap(new Blob([read(sheet.image)], { type: "image/png" }));
-  const icon = (w, h, parts) => {   /* parts: [frame, x, y] */
-    const c = document.createElement("canvas");
-    Object.assign(c, { width: w, height: h });
-    const g = c.getContext("2d");
-    for (const [frame, x, y] of parts) {
-      const [l, t, r, b] = sheet.frames[frame].rect;
-      g.drawImage(image, l, t, r - l, b - t, x, y, r - l, b - t);
-    }
-    const px = g.getImageData(0, 0, w, h);
-    for (let i = 0; i < px.data.length; i += 4)
-      if (px.data[i] === 255 && px.data[i + 1] === 0 && px.data[i + 2] === 255) px.data[i + 3] = 0;
-    g.putImageData(px, 0, 0);
-    return c.toDataURL();
-  };
-  fireIcons.urls = {
-    [FIRE_HARPOON]: icon(24, 46, [[SPRITE.ROPE, 4, 14], [SPRITE.ROPE, 4, 30], [SPRITE.HARPOON_HEAD, 0, 0]]),
-    [FIRE_LASER]: icon(48, 30, [[SPRITE.LASER, 0, 8], [SPRITE.LASER, 16, 0], [SPRITE.LASER, 32, 8]]),   /* (from the hat and both hands) */
-  };
-  showFire(fireIcons.shown);
-}
 function showFire(fire) {
-  fireIcons.shown = fire;
-  const button = $("t-fire"), img = button.querySelector("img");
+  const button = $("t-fire");
   button.classList.toggle("laser", fire === FIRE_LASER);
   button.setAttribute("aria-label", fire === FIRE_LASER ? "Tir (laser)" : "Tir");
-  if (!fireIcons.urls) return;
-  img.src = fireIcons.urls[fire];
-  img.hidden = false;
-  button.querySelector("svg").style.display = "none";
 }
 pad.addEventListener("pointermove", e => { if (padFinger(e.pointerId)) padAim(e); });
 
@@ -587,7 +554,6 @@ var Module = {
     }
     ready = true;
     $("play").disabled = false;
-    makeFireIcons().catch(e => console.log("fire button pictures: " + e));
     status(fbNet.link ? `Play joins room ${fbNet.link}.` : "Saves are kept in this browser.");
     if (params.has("autostart")) start();
   },

@@ -276,19 +276,15 @@ test("the room's code typed with the phone's keyboard; the link goes to the shar
 });
 test("the fire button shows the shot: the harpoon, or the laser while the player has it", { timeout: 60_000 }, async () => {
     const page = await openGame(PHONE_LANDSCAPE);
-    const img = "document.querySelector('#t-fire img')";
-    await page.waitFor(`!${img}.hidden && ${img}.complete && ${img}.naturalWidth > 0`, 5000, "the button's picture");
-    assert.deepEqual(await page.eval(`[${img}.naturalWidth, ${img}.naturalHeight]`), [24, 46], "the harpoon on its ice rope");
-    assert.equal(await page.rect("#t-fire svg"), null, "instead of the arrow");
-    /* not see-through where the sprite is, see-through where the sheet is magenta */
-    const alpha = await page.eval(`(() => { const c = document.createElement("canvas"); c.width = 24; c.height = 46;
-        const g = c.getContext("2d"); g.drawImage(${img}, 0, 0);
-        return [g.getImageData(12, 30, 1, 1).data[3], g.getImageData(0, 45, 1, 1).data[3]]; })()`);
-    assert.deepEqual(alpha, [255, 0]);
+    const fire = await page.rect("#t-fire"), harpoon = await page.rect("#t-fire .f-harpoon");
+    assert.ok(harpoon, "the harpoon");
+    assert.equal(await page.rect("#t-fire .f-laser"), null);
+    assert.ok(harpoon.width > fire.width * 0.6 && harpoon.left > fire.left && harpoon.right < fire.right, "big, inside the button");
     await page.eval("Module.fbFireButton(1)");   /* (what the game says when the laser bonus is picked up: game.h's FIRE_LASER) */
-    await page.waitFor(`${img}.naturalWidth === 48`, 2000, "the laser picture");
-    assert.ok(await page.eval("document.getElementById('t-fire').classList.contains('laser')"));
+    assert.ok(await page.rect("#t-fire .f-laser"), "the laser");
+    assert.equal(await page.rect("#t-fire .f-harpoon"), null);
+    assert.equal(await page.eval("document.getElementById('t-fire').getAttribute('aria-label')"), "Tir (laser)");
     await page.eval("Module.fbFireButton(0)");
-    await page.waitFor(`${img}.naturalWidth === 24`, 2000, "the harpoon again");
+    assert.ok(await page.rect("#t-fire .f-harpoon"), "the harpoon again");
     await page.close();
 });

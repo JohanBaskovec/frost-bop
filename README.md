@@ -29,8 +29,8 @@ Gamepads 1 and 2 control players 1 and 2. Alt+Enter toggles fullscreen.
 On touch screens, the web version has on-screen buttons beside the picture
 (under it, held upright, with a hint to turn the phone): a pad on the left
 (slide between arrows; the diagonals press two), a fire button on the
-right (it shows the shot, drawn from the game's sprites: the ice rope, or
-the laser while the player has that bonus), fullscreen and the buttons' settings (size, opacity, left-handed:
+right (it shows the shot: the harpoon, or three bullets while the player
+has the laser bonus), fullscreen and the buttons' settings (size, opacity, left-handed:
 kept in the browser) at the top left, and a cross at the top right (tap it
 twice: Escape, which leaves the game, or quits from the menu back to the
 start page). They play player 1; tapping the picture picks menu items, and
