@@ -131,15 +131,20 @@ if(FB_TESTS)
   # at what changed before keeping the new .fl files.
   set(FB_GOLDEN "${CMAKE_SOURCE_DIR}/tests/golden")
   file(GLOB FB_REPLAYS CONFIGURE_DEPENDS "${FB_GOLDEN}/*.rep")
-  set(FB_REPLAY_ENV FB_REPLAY_EXIT=1 FB_FAST=1 FB_NO_MSGBOX=1 "FB_SAVE=${CMAKE_BINARY_DIR}/test-scratch/replay-save"
-      SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy)
+  # Each replay has its own save directory, emptied first (one that changes
+  # the keys saves controls.json there).
+  set(FB_REPLAY_ENV FB_REPLAY_EXIT=1 FB_FAST=1 FB_NO_MSGBOX=1 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy)
   set(FB_GOLDEN_COMMANDS)
   foreach(rep IN LISTS FB_REPLAYS)
     get_filename_component(name "${rep}" NAME_WE)
+    set(save "${CMAKE_BINARY_DIR}/test-scratch/replay-save/${name}")
+    add_test(NAME replay_${name}_save COMMAND "${CMAKE_COMMAND}" -E rm -rf "${save}")
+    set_tests_properties(replay_${name}_save PROPERTIES FIXTURES_SETUP replay_${name}_save LABELS replay)
     add_test(NAME replay_${name} COMMAND frostbop "${CMAKE_SOURCE_DIR}/data")
-    set_tests_properties(replay_${name} PROPERTIES LABELS replay
-                         ENVIRONMENT "${FB_REPLAY_ENV};FB_REPLAY=${rep};FB_FRAMELOG_CHECK=${FB_GOLDEN}/${name}.fl")
-    list(APPEND FB_GOLDEN_COMMANDS COMMAND "${CMAKE_COMMAND}" -E env ${FB_REPLAY_ENV} "FB_REPLAY=${rep}"
+    set_tests_properties(replay_${name} PROPERTIES LABELS replay FIXTURES_REQUIRED replay_${name}_save
+                         ENVIRONMENT "${FB_REPLAY_ENV};FB_SAVE=${save};FB_REPLAY=${rep};FB_FRAMELOG_CHECK=${FB_GOLDEN}/${name}.fl")
+    list(APPEND FB_GOLDEN_COMMANDS COMMAND "${CMAKE_COMMAND}" -E rm -rf "${save}"
+         COMMAND "${CMAKE_COMMAND}" -E env ${FB_REPLAY_ENV} "FB_SAVE=${save}" "FB_REPLAY=${rep}"
          "FB_FRAMELOG=${FB_GOLDEN}/${name}.fl" "$<TARGET_FILE:frostbop>" "${CMAKE_SOURCE_DIR}/data")
   endforeach()
   add_custom_target(golden ${FB_GOLDEN_COMMANDS} DEPENDS frostbop VERBATIM

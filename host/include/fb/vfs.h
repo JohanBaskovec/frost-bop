@@ -16,3 +16,7 @@ uint8_t *vfs_read(const char *name, size_t *size);
 /* The same in the save directory. */
 uint8_t *vfs_read_save(const char *name, size_t *size);
 bool vfs_exists(const char *name);   /* in the game directory */
+/* Write a whole file of the save directory (making the directory if it
+ * isn't there), replacing what was there only once it's all written;
+ * false if there's no save directory or it can't be written. */
+bool vfs_write_save(const char *name, const void *data, size_t size);

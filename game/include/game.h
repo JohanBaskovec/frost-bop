@@ -42,6 +42,7 @@ enum { SHOT_HARPOON = 0, SHOT_GRAPPLE = 1 };                /* Shot.kind */
 enum { HARPOON_STUCK_FRAMES = 15, GRAPPLE_STUCK_FRAMES = 300 };   /* in the ceiling */
 
 /* A player. */
+enum { MAX_PLAYERS = 4 };
 typedef struct {
     int32_t state;          /* PLAYER_* (one bit set) */
     int32_t anim;           /* frames spent in the state */
@@ -142,7 +143,7 @@ enum { LEVEL_SPLIT_START = 9, LEVEL_RIGHT_START = 21 };   /* kinds with their ow
 
 /* ------------------------------------------------------------- objects */
 #define MAX_BALLS 64
-#define MAX_SHOTS 12
+#define MAX_SHOTS 24   /* (4 players with the laser's 6) */
 #define MAX_BONUSES 16
 #define MAX_POPUPS 8
 #define MAX_SPARKLES 16
@@ -160,7 +161,7 @@ typedef struct {
     Ufo ufo;                  /* type -1: none (one at a time) */
     Sparkle sparkles[MAX_SPARKLES];
     Pop pops[MAX_POPS];
-    Player players[2];
+    Player players[MAX_PLAYERS];
     /* Dirty map: one counter per 16x16 cell of the screen, set when something
      * moves away from that cell (the background is redrawn there for that
      * many frames). */
@@ -258,7 +259,8 @@ extern Ui g_ui;
 
 /* The menu's choices and what lasts from one game to the next (menu.c) */
 typedef struct {
-    int16_t num_players;      /* 1 or 2 */
+    int16_t num_players;      /* 1 .. MAX_PLAYERS */
+    int16_t local_players;    /* the menu's choice for local multiplayer: 2 .. MAX_PLAYERS */
     int16_t difficulty;       /* 0 beginner .. 3 expert */
     int16_t start_level;      /* 0-based level the next game starts at: the menu's choice, or the last password level reached */
     int16_t password;         /* the last password reached in play (0 for level 5's), shown on screen */
@@ -289,6 +291,7 @@ Step game_step(void);    /* a game of g_session.num_players from start_level, un
 /* files.c */
 uint8_t *map_load(const char *name, int tiles);   /* cells are tiles 0 .. tiles - 1; stops the game if it's broken */
 uint8_t *map_free(uint8_t *data);
+const uint16_t *map_front(const uint8_t *file, int16_t *width);   /* a loaded map's foreground cells, and its width */
 Surface *picture_load(const char *name);
 Surface *tileset_load(void);
 typedef struct {
@@ -324,7 +327,16 @@ enum {
  * players 0 and 1 are the two sides' input (net.c), and 2 presses nothing. */
 uint8_t input_read(int player);
 uint8_t input_read_local(int player);   /* this computer's keys and gamepads, online or not */
+uint8_t input_cheat(void);              /* the cheat's keys: INPUT_FIRE more lives, INPUT_ENTER skip the level */
+/* Players 0..3's keys: the first bound to an action (KEY_NONE if none); a
+ * new one for an action up to ACTION_FIRE (the only key for it, taken from
+ * whatever had it; not Escape). */
+enum { INPUT_ACTION_KEYS = ACTION_ENTER };   /* the actions whose keys can be changed */
+int input_key(int player, int action);
+void input_set_key(int player, int action, int key);
 void controls_load(void);   /* the save directory's controls.json, if there is one */
+bool controls_save(void);   /* the keys, to controls.json (players 1 to 4, their actions up to fire) */
+void controls_reset(void);  /* back to the usual keys */
 
 /* gfx.c */
 enum { TEXT_CENTRE = 1 };
@@ -386,7 +398,7 @@ void balls_relaunch(void);
 /* player.c */
 bool point_in_rect(int x, int y, int left, int top, int right, int bottom);
 void player_vs_balls(Player *p);
-/* Where player p (0, 1) of num_players starts a level of this kind (on the floor, PLAYER_FLOOR_Y). */
+/* Where player p (0 .. num_players - 1) starts a level of this kind (on the floor, PLAYER_FLOOR_Y). */
 int player_start_x(int kind, int p, int num_players);
 /* Start of a level (of this kind), and back from the dead. */
 void player_spawn(Player *pl, int p, int kind, int num_players);
@@ -412,6 +424,8 @@ void draw_player(Player *pl, int p);
 void draw_pops(void);                     /* and moves them on */
 void draw_sparkles_and_popups(void);
 void draw_hud(int num_players, int level);
+void hats_load(void);   /* players 3 and 4's hats, from g_hat_sheet's (once it's loaded) */
+void hats_free(void);
 
 /* net.c: online play, the two players' games in lockstep */
 enum {

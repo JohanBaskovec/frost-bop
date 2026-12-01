@@ -162,6 +162,7 @@ static void hold(int k) {
 }
 
 void default_bindings(void) {
+    controls_reset();
     hold(KEY_LEFT);
     CHECK_INT(input_read(0), INPUT_LEFT);
     CHECK_INT(input_read(1), 0);
@@ -169,17 +170,83 @@ void default_bindings(void) {
     CHECK_INT(input_read(1), INPUT_FIRE);
     hold(KEY_KP_ENTER);
     CHECK_INT(input_read(0), INPUT_ENTER);
-    hold(KEY_O);
+    hold(KEY_I);
+    CHECK_INT(input_read(2), INPUT_UP);    /* player 3: I J K L, H */
+    hold(KEY_H);
     CHECK_INT(input_read(2), INPUT_FIRE);
+    hold(KEY_KP_1 + 3);
+    CHECK_INT(input_read(3), INPUT_LEFT);  /* player 4: the keypad's 8 4 5 6, 0 */
+    hold(KEY_KP_0);
+    CHECK_INT(input_read(3), INPUT_FIRE);
+    hold(KEY_O);
+    CHECK_INT(input_cheat(), INPUT_FIRE);  /* the cheat's: O and P, nobody's */
+    for (int p = 0; p < MAX_PLAYERS; p++) CHECK_INT(input_read(p), 0);
+    hold(KEY_P);
+    CHECK_INT(input_cheat(), INPUT_ENTER);
     hold(KEY_ESCAPE);
-    CHECK_INT(input_read(0) & input_read(1) & input_read(2), INPUT_ESCAPE);
+    CHECK_INT(input_read(0) & input_read(1) & input_read(2) & input_read(3), INPUT_ESCAPE);
     hold(0);
     input_apply(&(InputEvent){EV_PAD, 1, 0x8000 | 1, 0x8000 | 0u << 16});   /* stick up, a button */
     CHECK_INT(input_read(1), INPUT_UP | INPUT_FIRE);
     CHECK_INT(input_read(0), 0);
+    input_apply(&(InputEvent){EV_PAD, 3, 0x8000 | 1, 0x8000 | 0xffffu << 16});   /* gamepad 4: down, a button */
+    CHECK_INT(input_read(3), INPUT_DOWN | INPUT_FIRE);
+}
+
+void a_key_changed_does_only_that_and_is_saved(void) {
+    controls_reset();
+    CHECK_INT(input_key(1, ACTION_FIRE), KEY_LSHIFT);
+    input_set_key(2, ACTION_FIRE, KEY_SPACE);   /* player 1's fire, now player 3's */
+    CHECK_INT(input_key(2, ACTION_FIRE), KEY_SPACE);
+    CHECK_INT(input_key(0, ACTION_FIRE), KEY_NONE);
+    hold(KEY_SPACE);
+    CHECK_INT(input_read(0), 0);
+    CHECK_INT(input_read(2), INPUT_FIRE);
+    hold(KEY_H);
+    CHECK_INT(input_read(2), 0);   /* replaced */
+    input_set_key(1, ACTION_FIRE, KEY_G);   /* both shifts go */
+    hold(KEY_RSHIFT);
+    CHECK_INT(input_read(1), 0);
+    input_set_key(0, ACTION_LEFT, KEY_ESCAPE);   /* not Escape, nor enter, nor beyond player 4 */
+    input_set_key(0, ACTION_ENTER, KEY_A);
+    input_set_key(MAX_PLAYERS, ACTION_FIRE, KEY_A);
+    CHECK_INT(input_key(0, ACTION_LEFT), KEY_LEFT);
+    CHECK_INT(input_key(0, ACTION_ENTER), KEY_RETURN);
+
+    const char *dir = scratch_dir("controls_saved");
+    stub_use_game_dir(dir, dir);
+    CHECK(controls_save());
+    char p[1200];
+    snprintf(p, sizeof p, "%s/controls.json", dir);
+    size_t n;
+    char *text = (char *)vfs_read_save("controls.json", &n);
+    CHECK(text != NULL);
+    CHECK_HAS(text, "\"player1\": {\"left\": \"Left\", \"right\": \"Right\", \"up\": \"Up\", \"down\": \"Down\", \"fire\": null}");
+    CHECK_HAS(text, "\"player2\": {\"left\": \"S\", \"right\": \"F\", \"up\": \"E\", \"down\": \"D\", \"fire\": \"G\"}");
+    CHECK_HAS(text, "\"player3\": {\"left\": \"J\", \"right\": \"L\", \"up\": \"I\", \"down\": \"K\", \"fire\": \"Space\"}");
+    CHECK_HAS(text, "\"player4\": {\"left\": \"Keypad 4\"");
+    free(text);
+
+    controls_reset();   /* and back, from the file */
+    CHECK_INT(input_key(2, ACTION_FIRE), KEY_H);
+    controls_load();
+    CHECK_INT(stub_messages, 0);
+    CHECK_INT(input_key(2, ACTION_FIRE), KEY_SPACE);
+    CHECK_INT(input_key(0, ACTION_FIRE), KEY_NONE);
+    CHECK_INT(input_key(1, ACTION_FIRE), KEY_G);
+    CHECK_INT(input_key(0, ACTION_ENTER), KEY_RETURN);   /* (not saved: as it was) */
+    controls_reset();
+
+    stub_use_game_dir(dir, "");   /* no save directory: nowhere to save */
+    CHECK(!controls_save());
+    char deep[1300];
+    snprintf(deep, sizeof deep, "%s/not/yet", dir);   /* one that isn't there yet: made */
+    stub_use_game_dir(dir, deep);
+    CHECK(controls_save());
 }
 
 void controls_json_rebinds_players_1_and_2(void) {
+    controls_reset();
     const char *dir = scratch_dir("controls_ok");
     char p[1200];
     snprintf(p, sizeof p, "%s/controls.json", dir);
@@ -198,6 +265,7 @@ void controls_json_rebinds_players_1_and_2(void) {
     CHECK_INT(input_read(1), 0);   /* replaced */
     hold(KEY_D);
     CHECK_INT(input_read(1), INPUT_DOWN);   /* left as it was */
+    controls_reset();
 }
 
 void controls_json_mistakes_are_reported(void) {
@@ -205,7 +273,7 @@ void controls_json_mistakes_are_reported(void) {
     char p[1200];
     snprintf(p, sizeof p, "%s/controls.json", dir);
     write_file(p, "{\"player1\": {\"jump\": \"A\", \"fire\": \"Nope\", \"left\": [\"A\", \"B\", \"C\"],"
-                  " \"right\": \"K\"}, \"player3\": {}}");
+                  " \"right\": \"K\"}, \"player5\": {}}");
     stub_use_game_dir(dir, dir);
     controls_load();
     CHECK_INT(stub_messages, 1);   /* one message, with the first mistake */

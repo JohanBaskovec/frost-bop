@@ -1,5 +1,6 @@
 /* Players: where they start, moving, firing, against balls, bonuses, dying. */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "game.h"
@@ -13,12 +14,41 @@ enum {
 
 static int weapon_frames(int seconds) { return (seconds - g_session.difficulty) * 60; }
 
+/* Floor at x for a player to start on: no wall under them or right beside them. */
+static bool start_clear(int x) {
+    if (x < PLAYER_MIN_X || x > PLAYER_MAX_X) return false;
+    for (int dx = -16; dx <= 16; dx += 16)
+        if (map_attr_at(x + dx, PLAYER_FLOOR_Y) & TILE_SOLID) return false;
+    return true;
+}
+
 int player_start_x(int kind, int p, int num_players) {
-    switch (kind) {
-    case LEVEL_SPLIT_START: return p == 0 ? 128 : 232;
-    case LEVEL_RIGHT_START: return p != 0 ? 528 : num_players < 2 ? 464 : 400;
-    default: return num_players < 2 ? 319 : 279 + 80 * p;   /* the middle */
+    if (num_players <= 2) {   /* (as the game always had it) */
+        switch (kind) {
+        case LEVEL_SPLIT_START: return p == 0 ? 128 : 232;
+        case LEVEL_RIGHT_START: return p != 0 ? 528 : num_players < 2 ? 464 : 400;
+        default: return num_players < 2 ? 319 : 279 + 80 * p;   /* the middle */
+        }
     }
+    /* 3 or 4 players: spread out, then each moved off any wall to the nearest
+     * clear floor, not on top of the players before */
+    int x[MAX_PLAYERS];
+    for (int i = 0; i <= p && i < MAX_PLAYERS; i++) {
+        int want = kind == LEVEL_SPLIT_START ? (const int[]){128, 232, 424, 528}[i]   /* either side of the pillar */
+                 : kind == LEVEL_RIGHT_START ? 400 + 64 * i                          /* right of the block */
+                 : 319 - 40 * (num_players - 1) + 80 * i;                           /* around the middle */
+        x[i] = want;
+        for (int d = 0; d < SCREEN_W; d += 4) {
+            int try[2] = {want - d, want + d}, found = 0;
+            for (int k = 0; k < 2 && !found; k++) {
+                bool ok = start_clear(try[k]);
+                for (int q = 0; q < i && ok; q++) ok = abs(try[k] - x[q]) >= 48;
+                if (ok) x[i] = try[k], found = 1;
+            }
+            if (found) break;
+        }
+    }
+    return x[p];
 }
 
 bool point_in_rect(int x, int y, int left, int top, int right, int bottom) {

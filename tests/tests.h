@@ -83,6 +83,7 @@ void input_reset_clears_everything(void);
 void gamepad_state(void);
 void key_names(void);
 void default_bindings(void);
+void a_key_changed_does_only_that_and_is_saved(void);
 void controls_json_rebinds_players_1_and_2(void);
 void controls_json_mistakes_are_reported(void);
 void no_controls_json_is_fine(void);
@@ -92,6 +93,7 @@ void framelog_video_hash_sees_colours(void);
 void framelog_data_hash_depends_on_bytes_and_length(void);
 void shipped_data_loads(void);
 void shipped_files_are_all_there(void);
+void every_player_starts_clear_of_walls(void);
 void shipped_maps_load(void);
 void shipped_tile_set(void);
 void shipped_levels_start_sensibly(void);
@@ -238,6 +240,7 @@ void the_fire_button_shows_the_laser_while_the_player_has_it(void);
     T(gamepad_state) \
     T(key_names) \
     T(default_bindings) \
+    T(a_key_changed_does_only_that_and_is_saved) \
     T_ISOLATED(controls_json_rebinds_players_1_and_2) \
     T_ISOLATED(controls_json_mistakes_are_reported) \
     T(no_controls_json_is_fine) \
@@ -248,6 +251,7 @@ void the_fire_button_shows_the_laser_while_the_player_has_it(void);
     /* test_data.c */ \
     T_ISOLATED(shipped_data_loads) \
     T_ISOLATED(shipped_files_are_all_there) \
+    T_ISOLATED(every_player_starts_clear_of_walls) \
     T_ISOLATED(shipped_maps_load) \
     T_ISOLATED(shipped_tile_set) \
     T_ISOLATED(shipped_levels_start_sensibly) \

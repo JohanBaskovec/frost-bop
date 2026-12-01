@@ -197,6 +197,7 @@ async function start() {
   FS.mount(Module.IDBFS, {}, "/save");
   await new Promise(r => FS.syncfs(true, r));
   const sync = () => FS.syncfs(false, () => {});
+  Module.fbSaved = sync;   /* (the game saved a file: the keys) */
   setInterval(sync, 10000);
   addEventListener("pagehide", sync);
   if (params.get("replay"))   // testing: ?replay=URL (an input log, e.g. a data: URL; see tests/web_replay_test.py)

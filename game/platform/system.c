@@ -107,10 +107,13 @@ EM_JS(void, js_fire_button, (int fire), { if (Module.fbFireButton) Module.fbFire
 void device_vibrate(int ms) { js_vibrate(ms); }
 void device_text_entry(bool on) { js_text_entry(on); }
 void device_fire_button(int fire) { js_fire_button(fire); }
+EM_JS(void, js_saved, (void), { if (Module.fbSaved) Module.fbSaved(); });
+void device_saved(void) { js_saved(); }
 #else
 void device_vibrate(int ms) { (void)ms; }
 void device_text_entry(bool on) { (void)on; }
 void device_fire_button(int fire) { (void)fire; }
+void device_saved(void) {}
 #endif
 
 SDL_AppResult SDL_AppInit(void **state, int argc, char **argv) {

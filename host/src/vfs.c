@@ -1,7 +1,15 @@
 /* Files of the game directory and the save directory. */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(path) _mkdir(path)
+#else
+#include <sys/stat.h>
+#define make_dir(path) mkdir(path, 0755)
+#endif
 
 #include "fb/host.h"
 #include "fb/vfs.h"
@@ -46,4 +54,36 @@ bool vfs_exists(const char *name) {
     FILE *f = fopen(path, "rb");
     if (f) fclose(f);
     return f != NULL;
+}
+
+/* Make directory `path` and those above it that are missing. */
+static bool make_dirs(const char *path) {
+    char p[1024];
+    if (snprintf(p, sizeof p, "%s", path) >= (int)sizeof p) return false;
+    for (char *c = p + 1; *c; c++) {
+        if (*c != '/' && *c != '\\') continue;
+        char was = *c;
+        *c = 0;
+        if (make_dir(p) != 0 && errno != EEXIST) return false;
+        *c = was;
+    }
+    return make_dir(p) == 0 || errno == EEXIST;
+}
+
+bool vfs_write_save(const char *name, const void *data, size_t size) {
+    char path[2048], tmp[2100];
+    if (!*save_dir || snprintf(path, sizeof path, "%s/%s", save_dir, name) >= (int)sizeof path) return false;
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    if (!make_dirs(save_dir)) return false;
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return false;
+    bool ok = fwrite(data, 1, size, f) == size;
+    ok = fclose(f) == 0 && ok;
+#ifdef _WIN32
+    if (ok) remove(path);   /* (rename doesn't replace there) */
+#endif
+    if (ok) ok = rename(tmp, path) == 0;
+    if (!ok) remove(tmp);
+    if (fb_trace) fprintf(stderr, "  write %s%s\n", path, ok ? "" : " (failed)");
+    return ok;
 }

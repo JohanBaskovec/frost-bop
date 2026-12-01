@@ -85,6 +85,33 @@ void shipped_data_loads(void) {
     CHECK_INT(g_players_sheet->sizes[0][1], 66);
 }
 
+/* With 1 to 4 players, each starts every level on the floor, inside the
+ * walls (player_start_x). */
+void every_player_starts_clear_of_walls(void) {
+    use_real_data();
+    CHECK(data_init());
+    for (int i = 0; g_levels[i].name; i++) {
+        char name[64];
+        snprintf(name, sizeof name, "%s.json", g_levels[i].name);
+        uint8_t *file = (uint8_t *)load_map(name, g_tileset.count, NULL);
+        CHECK(file != NULL);
+        if (!file) continue;
+        int16_t width;
+        const uint16_t *front = map_front(file, &width);
+        g_map.front = front, g_map.width = width, g_map.attrs = g_tileset.attrs;   /* (where player_start_x looks) */
+        for (int n = 1; n <= MAX_PLAYERS; n++)
+            for (int p = 0; p < n; p++) {
+                int x = player_start_x(g_levels[i].kind, p, n);
+                if (x < PLAYER_MIN_X || x > PLAYER_MAX_X || (tile_attr_at(front, width, g_tileset.attrs, x, PLAYER_FLOOR_Y) & TILE_SOLID))
+                    t_fail(__FILE__, __LINE__, "level %d (%s): player %d of %d starts in a wall, x %d", i + 1, name, p + 1, n, x);
+                for (int q = 0; q < p; q++)
+                    if (abs(player_start_x(g_levels[i].kind, q, n) - x) < 40)
+                        t_fail(__FILE__, __LINE__, "level %d: players %d and %d of %d start on top of each other", i + 1, q + 1, p + 1, n);
+            }
+        map_free(file);
+    }
+}
+
 void shipped_files_are_all_there(void) {
     use_real_data();
     CHECK(data_init());
@@ -497,3 +524,4 @@ void level_no_ufo_must_be_true_or_false(void) {
     CHECK_DATA_ERROR("'no_ufo' must be true or false");
     CHECK_HAS(stub_last_message, "levels.json, line");
 }
+

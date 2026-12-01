@@ -4,9 +4,11 @@
  * buttons are those keys).
  *
  *   main          UN JOUEUR, MULTIJOUEUR, OPTIONS, QUITTER
- *   options       sounds and music on or off
+ *   options       sounds and music on or off, the keys
+ *   the keys      each player's (players 1 to 4): pick an action, press its
+ *                 new key (saved in controls.json)
  *   one player,   a new game, the difficulty ("NIVEAU"), a password (it sets
- *   local         where the game starts: "DEPART"); local is two players
+ *   local         where the game starts: "DEPART"); local is 2 to 4 players
  *                 on this computer
  *   multiplayer   local, or online (the web version)
  *   online        create a room, or join one by its code
@@ -21,9 +23,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "fb/keys.h"
 #include "game.h"
 
-Session g_session = {.num_players = 1, .difficulty = 1 /* normal */, .sound_on = 1, .music_on = 1};
+Session g_session = {.num_players = 1, .local_players = 2, .difficulty = 1 /* normal */, .sound_on = 1, .music_on = 1};
 
 static Surface *menu_bg;            /* menu.png */
 static const int16_t menu_sounds[] = {0};
@@ -45,12 +48,18 @@ enum {
 };
 
 enum { SCREEN_MAIN, SCREEN_OPTIONS, SCREEN_SOLO, SCREEN_MULTI, SCREEN_LOCAL, SCREEN_ONLINE, SCREEN_JOIN, SCREEN_ROOM,
-       SCREEN_MESSAGE };
+       SCREEN_MESSAGE, SCREEN_KEYS, SCREEN_PLAYER_KEYS };
 /* What picking a line does. */
 enum {
     DO_NOTHING, DO_SOLO, DO_MULTI, DO_OPTIONS, DO_QUIT, DO_SOUND, DO_MUSIC, DO_BACK, DO_NEW_GAME, DO_DIFFICULTY,
-    DO_PASSWORD, DO_LOCAL, DO_ONLINE, DO_CREATE, DO_JOIN, DO_COPY, DO_START, DO_READY,
+    DO_PASSWORD, DO_LOCAL, DO_ONLINE, DO_CREATE, DO_JOIN, DO_COPY, DO_START, DO_READY, DO_PLAYERS, DO_KEYS,
+    DO_PLAYER_KEYS,   /* + player (0 .. MAX_PLAYERS - 1) */
+    DO_BIND = DO_PLAYER_KEYS + MAX_PLAYERS,   /* + the line's action (KEY_ACTIONS) */
 };
+/* SCREEN_PLAYER_KEYS: the actions, in order (lines 1 to 5), and their names. */
+static const int key_actions[] = {ACTION_LEFT, ACTION_UP, ACTION_DOWN, ACTION_RIGHT, ACTION_FIRE};
+static const char *const key_action_names[] = {"GAUCHE", "HAUT", "BAS", "DROITE", "TIR"};
+enum { KEY_ACTIONS = sizeof key_actions / sizeof *key_actions };
 enum {
     LINE_EMPTY,
     LINE_INFO,   /* text */
@@ -90,6 +99,9 @@ static struct {
     uint8_t held;                /* up or down held... */
     int16_t held_frames;         /* ...this long */
     bool in_room;                /* SCREEN_ROOM: connected (its items shown) */
+    int keys_player;             /* SCREEN_PLAYER_KEYS: whose */
+    int binding;                 /* SCREEN_PLAYER_KEYS: the action (1 + its line's index) waiting for a key, or 0 */
+    bool bind_ready;             /* ...once every key that was down has been let go */
     bool done;                   /* start playing */
     int16_t copied;              /* frames "LIEN COPIE" still shows */
     int message;                 /* SCREEN_MESSAGE: NET_END_* */
@@ -207,6 +219,47 @@ static void put(Page *p, int index, int kind, int action, const char *fmt, ...) 
 static void info(Page *p, int index, const char *text) { put(p, index, LINE_INFO, DO_NOTHING, "%s", text); }
 static void item(Page *p, int index, int action, const char *text) { put(p, index, LINE_ITEM, action, "%s", text); }
 
+/* A key's name on the menu (its font has capitals, figures and some signs). */
+static const char *key_label(int key) {
+    static char buf[24];
+    switch (key) {
+    case KEY_NONE: return "AUCUNE";
+    case KEY_LEFT: return "FLECHE GAUCHE";
+    case KEY_RIGHT: return "FLECHE DROITE";
+    case KEY_UP: return "FLECHE HAUT";
+    case KEY_DOWN: return "FLECHE BAS";
+    case KEY_SPACE: return "ESPACE";
+    case KEY_RETURN: return "ENTREE";
+    case KEY_KP_ENTER: return "ENTREE PAVE";
+    case KEY_BACKSPACE: return "RETOUR ARRIERE";
+    case KEY_LSHIFT: return "MAJ GAUCHE";
+    case KEY_RSHIFT: return "MAJ DROITE";
+    case KEY_LCTRL: return "CTRL GAUCHE";
+    case KEY_RCTRL: return "CTRL DROITE";
+    case KEY_LALT: return "ALT";
+    case KEY_RALT: return "ALT GR";
+    case KEY_INSERT: return "INSER";
+    case KEY_DELETE: return "SUPPR";
+    case KEY_HOME: return "DEBUT";
+    case KEY_END: return "FIN";
+    case KEY_PAGEUP: return "PAGE PREC";
+    case KEY_PAGEDOWN: return "PAGE SUIV";
+    }
+    if (key >= KEY_KP_1 && key <= KEY_KP_0) {
+        snprintf(buf, sizeof buf, "PAVE %d", (key - KEY_KP_1 + 1) % 10);
+        return buf;
+    }
+    const char *name = key_name(key);
+    if (!name) {
+        snprintf(buf, sizeof buf, "TOUCHE %d", key);
+        return buf;
+    }
+    size_t i = 0;
+    for (; name[i] && i < sizeof buf - 1; i++) buf[i] = (char)(name[i] >= 'a' && name[i] <= 'z' ? name[i] - 0x20 : name[i]);
+    buf[i] = 0;
+    return buf;
+}
+
 static const char *difficulty_name(int difficulty) {
     return difficulty >= 0 && difficulty <= 3 ? difficulty_names[difficulty] : "";
 }
@@ -272,15 +325,37 @@ static Page page_build(void) {
         item(&p, 0, DO_SOUND, g_session.sound_on ? "SONS : ACTIFS" : "SONS : NON ACTIFS");
         put(&p, 1, g_session.music_available ? LINE_ITEM : LINE_OFF, DO_MUSIC, "%s",
             g_session.music_on && g_session.music_available ? "MUSIQUE : ACTIVE" : "MUSIQUE : NON ACTIVE");
-        item(&p, 3, DO_BACK, "RETOUR");
+        item(&p, 2, DO_KEYS, "CONFIGURATION DES TOUCHES");
+        item(&p, 4, DO_BACK, "RETOUR");
+        break;
+    case SCREEN_KEYS:
+        for (int i = 0; i < MAX_PLAYERS; i++) put(&p, i, LINE_ITEM, DO_PLAYER_KEYS + i, "JOUEUR %d", i + 1);
+        item(&p, MAX_PLAYERS + 1, DO_BACK, "RETOUR");
+        break;
+    case SCREEN_PLAYER_KEYS:
+        p.top = ROOM_TOP;
+        p.spacing = ROOM_SPACING;
+        put(&p, 0, LINE_INFO, DO_NOTHING, "JOUEUR %d", menu.keys_player + 1);
+        for (int i = 0; i < KEY_ACTIONS; i++)
+            put(&p, 1 + i, LINE_ITEM, DO_BIND + i, "%s : %s", key_action_names[i],
+                menu.binding == 1 + i ? "?" : key_label(input_key(menu.keys_player, key_actions[i])));
+        if (menu.binding) info(&p, 6, "APPUYEZ SUR UNE TOUCHE");
+        item(&p, 8, DO_BACK, "RETOUR");
         break;
     case SCREEN_SOLO:
-    case SCREEN_LOCAL:
         item(&p, 0, DO_NEW_GAME, "NOUVELLE PARTIE");
         item(&p, 1, DO_DIFFICULTY, difficulty_name(g_session.difficulty));
         item(&p, 2, DO_PASSWORD, "MOT DE PASSE");
         put(&p, 3, LINE_INFO, DO_NOTHING, "DEPART : NIVEAU %d", g_session.start_level + 1);
         item(&p, 5, DO_BACK, "RETOUR");
+        break;
+    case SCREEN_LOCAL:
+        item(&p, 0, DO_NEW_GAME, "NOUVELLE PARTIE");
+        put(&p, 1, LINE_ITEM, DO_PLAYERS, "JOUEURS : %d", g_session.local_players);
+        item(&p, 2, DO_DIFFICULTY, difficulty_name(g_session.difficulty));
+        item(&p, 3, DO_PASSWORD, "MOT DE PASSE");
+        put(&p, 4, LINE_INFO, DO_NOTHING, "DEPART : NIVEAU %d", g_session.start_level + 1);
+        item(&p, 6, DO_BACK, "RETOUR");
         break;
     case SCREEN_MULTI:
         item(&p, 0, DO_LOCAL, "LOCAL");
@@ -333,6 +408,7 @@ static void go(int screen, int sel) {
     menu.screen = screen;
     menu.sel = sel;
     menu.typing = false;
+    menu.binding = 0;
     menu.in_room = false;
     menu.enter_held = (menu.last_in & INPUT_ENTER) != 0;
     memset(menu.wobble, 0, sizeof menu.wobble);
@@ -341,13 +417,15 @@ static void go(int screen, int sel) {
 static void back(void) {
     if (menu.typing) {   /* back to the screen, on its password item */
         menu.typing = false;
-        menu.sel = menu.screen == SCREEN_ROOM ? 1 : 2;
+        menu.sel = menu.screen == SCREEN_ROOM ? 1 : menu.screen == SCREEN_LOCAL ? 3 : 2;
         memset(menu.wobble, 0, sizeof menu.wobble);
         return;
     }
     switch (menu.screen) {
     case SCREEN_MAIN: g_session.quit = 1; break;
     case SCREEN_OPTIONS: go(SCREEN_MAIN, 2); break;
+    case SCREEN_KEYS: go(SCREEN_OPTIONS, 2); break;
+    case SCREEN_PLAYER_KEYS: go(SCREEN_KEYS, menu.keys_player); break;
     case SCREEN_SOLO: go(SCREEN_MAIN, 0); break;
     case SCREEN_MULTI: go(SCREEN_MAIN, 1); break;
     case SCREEN_LOCAL: go(SCREEN_MULTI, 0); break;
@@ -384,7 +462,7 @@ static void act(int action, int dir) {
         break;
     case DO_BACK: back(); break;
     case DO_NEW_GAME:
-        g_session.num_players = menu.screen == SCREEN_LOCAL ? 2 : 1;
+        g_session.num_players = menu.screen == SCREEN_LOCAL ? g_session.local_players : 1;
         menu.done = true;
         break;
     case DO_DIFFICULTY:
@@ -416,6 +494,41 @@ static void act(int action, int dir) {
         break;
     case DO_START: net_start(); break;
     case DO_READY: net_set_ready(!net_ready(net_role())); break;
+    case DO_PLAYERS: g_session.local_players = (int16_t)(2 + cycle(g_session.local_players - 2, dir, MAX_PLAYERS - 1)); break;
+    case DO_KEYS: go(SCREEN_KEYS, SEL_FIRST); break;
+    default:
+        if (action >= DO_PLAYER_KEYS && action < DO_PLAYER_KEYS + MAX_PLAYERS) {
+            menu.keys_player = action - DO_PLAYER_KEYS;
+            go(SCREEN_PLAYER_KEYS, SEL_FIRST);
+        } else if (action >= DO_BIND && action < DO_BIND + KEY_ACTIONS) {   /* wait for the key */
+            menu.binding = 1 + action - DO_BIND;
+            menu.bind_ready = false;
+        }
+        break;
+    }
+}
+
+/* The first key down, or KEY_NONE. */
+static int key_held(void) {
+    for (int key = 1; key < KEY_COUNT; key++)
+        if (key_down(key)) return key;
+    return KEY_NONE;
+}
+
+/* Waiting for an action's new key: once everything's let go, the next key
+ * pressed (Escape or a click: never mind). */
+static void bind_input(void) {
+    bool click = g_ui.mouse_left && !menu.clicked;
+    menu.clicked = g_ui.mouse_left;
+    int key = key_held();
+    if (click || (menu.bind_ready && key == KEY_ESCAPE)) {
+        menu.binding = 0;
+    } else if (!menu.bind_ready) {
+        menu.bind_ready = key == KEY_NONE;
+    } else if (key != KEY_NONE) {
+        input_set_key(menu.keys_player, key_actions[menu.binding - 1], key);
+        if (!controls_save()) fprintf(stderr, "fb: couldn't save the keys (controls.json)\n");
+        menu.binding = 0;
     }
 }
 
@@ -482,6 +595,10 @@ static void menu_input(void) {
     if (menu.copied) menu.copied--;
     uint8_t ch = g_ui.typed_char;
     g_ui.typed_char = 0;
+    if (menu.binding) {
+        bind_input();
+        return;
+    }
 
     Page p = page_build();
     if (menu.sel == SEL_FIRST || (menu.sel != SEL_NONE && !selectable(&p, menu.sel))) menu.sel = next_selectable(&p, -1, 1);
@@ -518,7 +635,8 @@ static void menu_input(void) {
         menu.sel = next_selectable(&p, menu.sel == SEL_NONE ? (dir < 0 ? MAX_LINES : -1) : menu.sel, dir);
     } else if (pressed & (INPUT_LEFT | INPUT_RIGHT)) {   /* a setting: the previous or next one */
         if (line && line->kind == LINE_ITEM &&
-            (line->action == DO_DIFFICULTY || line->action == DO_SOUND || line->action == DO_MUSIC))
+            (line->action == DO_DIFFICULTY || line->action == DO_SOUND || line->action == DO_MUSIC ||
+             line->action == DO_PLAYERS))
             act(line->action, pressed & INPUT_LEFT ? -1 : 1);
     }
 }

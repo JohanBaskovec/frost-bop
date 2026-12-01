@@ -315,10 +315,10 @@ void net_host_is_player_1_and_guest_player_2(void) {
 
 void net_no_cheat_keys_online(void) {
     playing(0);
-    key(KEY_O, true);   /* player 3 (the cheat's): fire */
+    key(KEY_O, true);   /* the cheat's keys */
     key(KEY_P, true);
     CHECK(net_frame_begin());
-    CHECK_INT(input_read_local(2), INPUT_FIRE | INPUT_ENTER);
+    CHECK_INT(input_cheat(), 0);
     CHECK_INT(input_read(2), 0);
     net_frame_end();
 }

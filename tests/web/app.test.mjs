@@ -1,12 +1,13 @@
 /* The web version as an app: the service worker keeping it for offline
  * starts, the version check between players, the other player away (in
- * another app) and the screen kept on.
+ * another app), the screen kept on, and the keys changed in the menu kept
+ * in the browser.
  *   node --test tests/web/app.test.mjs   (see online.test.mjs for what it needs) */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 
 import { sleep } from "./browser.mjs";
-import { createRoom, readyAndStart } from "./menu.mjs";
+import { createRoom, line, readyAndStart, roomLine } from "./menu.mjs";
 import { startSite } from "./site.mjs";
 
 let site, browser, base;
@@ -142,5 +143,22 @@ test("the screen is kept on while the game is open", { timeout: 60_000 }, async 
     await page.eval(`window.wakeLocks[0].dispatchEvent(new Event("release"));
                      document.dispatchEvent(new Event("visibilitychange"));`);
     await page.waitFor("window.wakeLocks.length === 2", 2000, "the lock asked for again");
+    await page.close();
+});
+
+test("keys changed in the menu are kept in the browser for next time", { timeout: 90_000 }, async () => {
+    const page = await openGame();
+    const saved = `(() => { try { return new TextDecoder().decode(Module.FS.readFile("/save/controls.json")); }
+                            catch { return ""; } })()`;
+    await page.click(...line(2));       /* OPTIONS */
+    await page.click(...line(2));       /* CONFIGURATION DES TOUCHES */
+    await page.click(...line(0));       /* JOUEUR 1 */
+    await page.click(...roomLine(5));   /* TIR: waits for a key */
+    await page.key("g");
+    await page.waitFor(`${saved}.includes('"fire": "G"')`, 5000, "controls.json");
+    await page.reload();   /* (straight away: it was put in the browser's storage when written) */
+    await page.waitFor("document.body.classList.contains('playing')", 30_000, "the game to start again");
+    assert.match(await page.eval(saved), /"player1": \{[^}]*"fire": "G"/);
+    await page.eval(`Module.FS.unlink("/save/controls.json"); Module.fbSaved()`);   /* (as it was, for the other tests) */
     await page.close();
 });

@@ -94,6 +94,8 @@ void device_text_entry(bool on);
 /* The shot this device's player fires now (FIRE_*): the page's fire button shows it. */
 enum { FIRE_HARPOON = 0, FIRE_LASER = 1 };
 void device_fire_button(int fire);
+/* A file was written in the save directory: the web version keeps it in the browser at once. */
+void device_saved(void);
 
 /* ------------------------------------------------------------------ system */
 int32_t clock_ms(void);   /* CRT clock(): virtual milliseconds since startup (frames x 1000 / 60) */

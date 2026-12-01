@@ -23,13 +23,17 @@ Presets (`CMakePresets.json`): `default` (`build/`), `debug`, `asan`
 ### Playing
 
 Player 1: arrows, Space to fire, Return. Player 2: E S D F, Shift to fire.
-Gamepads 1 and 2 control players 1 and 2. Alt+Enter toggles fullscreen.
+Player 3: I J K L, H to fire. Player 4: the keypad's 8 4 5 6, 0 to fire.
+Gamepads 1 to 4 control players 1 to 4. Alt+Enter toggles fullscreen.
 Escape leaves a game.
 
-The menu: UN JOUEUR, MULTIJOUEUR (LOCAL: two players on this computer, or
-EN LIGNE), OPTIONS (sounds and music) and QUITTER. A one-player or local
-game has its difficulty (NIVEAU) and a password, which sets the level it
-starts from (DEPART; an empty one goes back to level 1). Pick items with
+The menu: UN JOUEUR, MULTIJOUEUR (LOCAL: 2 to 4 players on this computer,
+JOUEURS says how many; or EN LIGNE, two players), OPTIONS (sounds, music,
+and CONFIGURATION DES TOUCHES: each player's left, up, down, right and fire
+keys; pick one, then press its new key, or Escape to keep it) and QUITTER.
+A one-player or local game has its difficulty (NIVEAU) and a password,
+which sets the level it starts from (DEPART; an empty one goes back to
+level 1). Players 3 and 4 wear player 2's hat in red and in blue. Pick items with
 the mouse, or with player 1's keys or the first gamepad: up and down to
 move, fire or Return to pick, left and right to change a setting; Escape
 goes back (and quits from the main screen).
@@ -68,11 +72,16 @@ it, or 3 minutes if they've switched to another app. Both players need the
 same version of the game (else: VERSIONS DIFFERENTES : RECHARGEZ; reloading
 the page gets the new one).
 
-Keys can be changed in `controls.json` in the save directory (`$FB_SAVE`,
-else `~/.local/share/frostbop/` on Linux, `~/Library/Application
-Support/frostbop/` on macOS, `%APPDATA%\frostbop\` on Windows). The game
-saves nothing else: the menu's choices and the high score last until it
-quits.
+The keys set in the menu are saved in `controls.json` in the save
+directory (`$FB_SAVE`, else `~/.local/share/frostbop/` on Linux,
+`~/Library/Application Support/frostbop/` on macOS, `%APPDATA%\frostbop\`
+on Windows; in the browser, its storage), which can also be edited:
+`{"player1": {"fire": "Left Ctrl", "enter": ["Return", "Keypad Enter"]}, ...}`,
+`player1` to `player4`, actions `left right up down fire enter escape`. A
+key does one thing: given to another action in the menu, it leaves the
+one it had. With the cheat on, O gives every player their lives back and
+P skips the level. The game saves nothing else: the menu's choices and
+the high score last until it quits.
 
 `FB_SCALE=n` sets the window's starting size (n × 640×480, default 2).
 `FB_SCALE_MODE` picks how the picture fills the window: `sharp` (default:
@@ -87,8 +96,9 @@ cmake --build --preset default && ctest --preset default
 
 - `unit`: `build/frostbop_tests`, C tests without SDL: the JSON reader,
   random numbers, object pools, ball movement and collisions, input events,
-  key bindings and `controls.json`, files, PNG decoding, and loading the
-  shipped data (plus the messages for broken data files).
+  key bindings and `controls.json` (read and saved), files, PNG decoding,
+  and loading the shipped data (plus the messages for broken data files;
+  and that with 1 to 4 players, nobody starts a level in a wall).
   `build/frostbop_tests ball json` runs only tests with those words in
   their name.
 - `replay_<name>` (label `replay`): the game plays the recorded input
@@ -96,10 +106,11 @@ cmake --build --preset default && ctest --preset default
   picture and sound must match `tests/golden/<name>.fl` (a frame log). The
   first frame that differs fails the test and is named; rerun it with
   `FB_SCREENSHOT=<frame>:shot.bmp` to see it. The replays cover the menu
-  (passwords, sound and music), one and two players, normal and expert,
-  game over, and all 50 levels (skipped with the cheat) and the harder
-  second round after them, with the menu worked by mouse and by keys. `ctest --preset default -LE replay` leaves them
-  out.
+  (passwords, sound and music, the keys), one to four players, normal and
+  expert, game over, and all 50 levels (skipped with the cheat) with two
+  and with four players, and the harder second round after them, with the
+  menu worked by mouse and by keys. Each has its own save directory,
+  emptied first. `ctest --preset default -LE replay` leaves them out.
 
 After a change that's *meant* to change what the game shows or plays, the
 replay tests fail; `cmake --build --preset default --target golden`
@@ -121,7 +132,7 @@ a player leaving, and rooms that are full or don't exist. Other tests there chec
 the on-screen buttons on emulated phones and tablets (never over the
 picture, they press the game's keys, the cross, settings, keyboard and
 sharing, the menu by the on-screen buttons), and the app: offline starts, the version check, the other player
-away, the screen kept on:
+away, the screen kept on, keys changed in the menu kept in the browser:
 
 ```sh
 node --test server/test/*.test.mjs

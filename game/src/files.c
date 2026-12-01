@@ -140,6 +140,16 @@ Step screen_picture_load(PictureLoad *load, const char *name, Surface **out) {
     }
 }
 
+/* A loaded level map: width, height, then the layers. Its width and its
+ * foreground (taken to be there: without one, it reads the zeros after the
+ * background). */
+const uint16_t *map_front(const uint8_t *file, int16_t *width) {
+    const uint16_t *cells = (const uint16_t *)(file + 4);
+    int height = cells[-1] & 0x7fff;
+    *width = cells[-2];
+    return cells + *width * height;
+}
+
 /* Release a surface; returns NULL. */
 Surface *surface_release(Surface *s) {
     surface_free(s);

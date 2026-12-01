@@ -84,6 +84,7 @@ void device_vibrate(int ms) { stub_vibrations++, stub_vibration_ms = ms; }
 void device_text_entry(bool on) { (void)on; }
 int stub_fire_button = -1;
 void device_fire_button(int fire) { stub_fire_button = fire; }
+void device_saved(void) {}
 bool stub_net_waiting;
 void net_platform_waiting(bool waiting) { stub_net_waiting = waiting; }
 

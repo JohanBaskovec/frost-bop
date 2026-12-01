@@ -70,16 +70,6 @@ static struct {
     Transition transition;   /* the end of a level */
 } game;
 
-/* A loaded level map: width, height, then the layers. Its width and its
- * foreground (taken to be there: without one, it reads the zeros after the
- * background). */
-static const uint16_t *map_front(const uint8_t *file, int16_t *width) {
-    const uint16_t *cells = (const uint16_t *)(file + 4);
-    int height = cells[-1] & 0x7fff;
-    *width = cells[-2];
-    return cells + *width * height;
-}
-
 /* ----------------------------------------------------------- the world */
 /* Animated tiles: step each animation and redraw the cells that show it. */
 static void tiles_animate(void) {
@@ -346,9 +336,10 @@ static void frame_draw(Round *r) {
  * dirty map first, so the background is redrawn there. */
 static void frame_run(Round *r) {
     pump_messages();
-    if (g_session.cheat) {   /* player 3's fire: lives; enter: skip the level */
-        uint8_t keys = input_read(2);
-        if (keys & INPUT_FIRE) g_world.players[0].lives = g_world.players[1].lives = START_LIVES;
+    if (g_session.cheat) {   /* the cheat's keys: O for lives, P to skip the level */
+        uint8_t keys = input_cheat();
+        if (keys & INPUT_FIRE)
+            for (int p = 0; p < MAX_PLAYERS; p++) g_world.players[p].lives = START_LIVES;
         if (keys & INPUT_ENTER) r->end = END_LEVEL_DONE;
     }
     double speed = (double)g_world.game_speed + (double)GAME_SPEED_UP;   /* the game speeds up */
@@ -388,10 +379,12 @@ static Step level_load(Round *r) {
 
     SpriteSheet *sheets[] = { g_players_sheet, g_bobbles, g_freeze_sheet, g_hat_sheet, g_font, g_explode };
     for (size_t i = 0; i < sizeof sheets / sizeof *sheets; i++) sheets[i]->surface = picture_load(sheets[i]->name);
+    if (r->num_players > 2) hats_load();
     return STEP_DONE;
 }
 
 static void level_unload(void) {
+    hats_free();
     SpriteSheet *sheets[] = { g_explode, g_font, g_hat_sheet, g_freeze_sheet, g_bobbles, g_players_sheet };
     for (size_t i = 0; i < sizeof sheets / sizeof *sheets; i++) sheets[i]->surface = surface_release(sheets[i]->surface);
     g_map.file = map_free(g_map.file);
@@ -462,7 +455,7 @@ Step game_step(void) {
                 g_world.frame_count = 0;
             }
             sound_load(g_level_sounds);
-            for (int p = 0; p < 2; p++) {
+            for (int p = 0; p < MAX_PLAYERS; p++) {
                 g_world.players[p].lives = START_LIVES;
                 g_world.players[p].dead = 0;
                 g_world.players[p].score = 0;
@@ -533,7 +526,7 @@ uint32_t game_state_hash(void) {
     HASH(h, g_world.balls), HASH(h, g_world.shots), HASH(h, g_world.bonuses), HASH(h, g_world.ufo);   /* (no padding) */
     HASH(h, g_world.game_speed), HASH(h, g_world.bounce_speed), HASH(h, g_world.password_timer);
     HASH(h, g_session.difficulty), HASH(h, g_session.quit);
-    for (int p = 0; p < 2; p++) {
+    for (int p = 0; p < MAX_PLAYERS; p++) {
         const Player *pl = &g_world.players[p];
         HASH(h, pl->state), HASH(h, pl->anim), HASH(h, pl->score), HASH(h, pl->x), HASH(h, pl->y), HASH(h, pl->dir);
         HASH(h, pl->bonus_timer), HASH(h, pl->shot_kind), HASH(h, pl->active_shots), HASH(h, pl->max_shots);

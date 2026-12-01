@@ -1,5 +1,6 @@
 /* Drawing the game's frame (game.c says when): the background where the
  * dirty map says, then everything in play, then the HUD. */
+#include <math.h>
 #include <stdio.h>
 
 #include "game.h"
@@ -14,7 +15,7 @@ enum {
     FRAME_UFO = 81,           /* 2 frames (the lights blink), then the hatch opening... */
     FRAME_UFO_HATCH = 83,
     UFO_FRAMES = 13,          /* ...13 frames per UFO colour */
-    /* g_players_sheet (and g_hat_sheet over it, for player 2); facing: 0 left, 1 right */
+    /* g_players_sheet (and g_hat_sheet over it, for players 2 to 4); facing: 0 left, 1 right */
     FRAME_STAND = 1,
     FRAME_WALK = 8,           /* 6 frames facing left; facing right, the 6 before */
     FRAME_STOP = 15,          /* - facing */
@@ -34,14 +35,64 @@ enum {
 };
 
 /* The HUD (top of the screen): per player a head with the lives beside it,
- * and the score; the level or high score in the middle. */
+ * and the score; the level or high score in the middle. Players 1 and 2 at
+ * the left and right edges, 3 and 4 inside them. */
 enum {
-    HUD_HEAD_X = 48, HUD_HEAD_Y = 24,
-    HUD_SCORE_X = 80, HUD_TEXT_Y = 40,
-    HUD_P2_DX = 480,          /* player 2's is this far right of player 1's */
+    HUD_HEAD_Y = 24, HUD_TEXT_Y = 40,
     HUD_TITLE_Y = 8,
     HUD_PASSWORD_Y = 192,
 };
+static const struct {
+    int16_t head_x;    /* where FRAME_HUD_HEAD (+1 on the right: it's drawn right of here) goes */
+    int16_t lives_x;   /* the middle of the lives */
+    int16_t score_x;   /* the middle of the score */
+    bool right;
+    int16_t dirty_x0, dirty_x1;   /* the cells redrawn under them (columns) */
+} hud[MAX_PLAYERS] = {
+    {48, 20, 80, false, 3, 7},        /* (players 1 and 2: as the game always had them) */
+    {528, 620, 560, true, 33, 37},
+    {176, 148, 208, false, 8, 17},
+    {399, 491, 431, true, 24, 32},
+};
+
+/* Players 3 and 4's hats: player 2's (green), another colour. */
+static Surface *hat_tints[MAX_PLAYERS - 2];
+static const float hat_hues[MAX_PLAYERS - 2] = {0.0f, 215.0f};   /* red, blue */
+
+/* A copy of the hats with their green turned to `hue` (degrees); the gold bands stay. */
+static Surface *hat_tint(const Surface *hats, float hue) {
+    Surface *t = surface_create(hats->w, hats->h);
+    if (!t) return NULL;
+    for (int y = 0; y < hats->h; y++)
+        for (int x = 0; x < hats->w; x++) {
+            uint32_t p = hats->pixels[y * hats->pitch + x];
+            float r = (float)(p >> 16 & 255) / 255.0f, g = (float)(p >> 8 & 255) / 255.0f, b = (float)(p & 255) / 255.0f;
+            float max = fmaxf(r, fmaxf(g, b)), min = fminf(r, fminf(g, b)), d = max - min;
+            float h = d <= 0 ? 0 : max == r ? fmodf((g - b) / d + 6.0f, 6.0f) : max == g ? (b - r) / d + 2.0f : (r - g) / d + 4.0f;
+            float s = max > 0 ? d / max : 0;
+            if (p >> 24 != 255 && h >= 1.0f && h <= 3.0f && s > 0.25f) {   /* green (60 to 180 degrees), not the band */
+                float hh = hue / 60.0f, f = hh - floorf(hh), v = max;
+                float pv = v * (1 - s), q = v * (1 - s * f), u = v * (1 - s * (1 - f));
+                float rgb[6][3] = {{v, u, pv}, {q, v, pv}, {pv, v, u}, {pv, q, v}, {u, pv, v}, {v, pv, q}};
+                const float *c = rgb[(int)hh % 6];
+                p = (p & 0xff000000u) | (uint32_t)lroundf(c[0] * 255) << 16 | (uint32_t)lroundf(c[1] * 255) << 8 |
+                    (uint32_t)lroundf(c[2] * 255);
+            }
+            t->pixels[y * t->pitch + x] = p;
+        }
+    return t;
+}
+
+void hats_load(void) {
+    for (int i = 0; i < MAX_PLAYERS - 2; i++) {
+        surface_free(hat_tints[i]);
+        hat_tints[i] = g_hat_sheet->surface ? hat_tint(g_hat_sheet->surface, hat_hues[i]) : NULL;
+    }
+}
+
+void hats_free(void) {
+    for (int i = 0; i < MAX_PLAYERS - 2; i++) hat_tints[i] = surface_release(hat_tints[i]);
+}
 
 void draw_background(Surface *picture) {
     for (int row = 0, y = 0; row < DIRTY_H; row++, y += 16)
@@ -181,7 +232,12 @@ static int player_frame(Player *pl) {
 void draw_player(Player *pl, int p) {
     int frame = player_frame(pl);
     sprite_draw(g_players_sheet, frame, pl->x, pl->y, 0, SCREEN_W, true);
-    if (p != 0) sprite_draw(g_hat_sheet, frame, pl->x, pl->y, 0, SCREEN_W, true);   /* player 2 wears a hat */
+    if (p == 1) sprite_draw(g_hat_sheet, frame, pl->x, pl->y, 0, SCREEN_W, true);   /* player 2 wears a hat */
+    if (p >= 2) {   /* players 3 and 4: in another colour */
+        SpriteSheet tinted = *g_hat_sheet;
+        tinted.surface = hat_tints[p - 2];
+        sprite_draw(&tinted, frame, pl->x, pl->y, 0, SCREEN_W, true);
+    }
 }
 
 void draw_sparkles_and_popups(void) {
@@ -202,22 +258,22 @@ void draw_sparkles_and_popups(void) {
  * score (every 128 frames), and the password when a new one is reached. */
 void draw_hud(int num_players, int level) {
     char buf[64];
-    for (int p = 0, x = HUD_HEAD_X; p < num_players; p++, x += HUD_P2_DX) {
-        dirty_mark_area(x >> 4, 0, 0, 4, 1, 3, 2);
+    for (int p = 0; p < num_players; p++) {
+        dirty_mark_area(0, 0, hud[p].dirty_x0, hud[p].dirty_x1, 1, 3, 2);
         snprintf(buf, sizeof buf, "%d", g_world.players[p].lives);
-        sprite_draw(g_hat_sheet, FRAME_HUD_HEAD + p, x, HUD_HEAD_Y, 0, SCREEN_W, true);
-        text_draw(buf, p == 0 ? x - 28 : x + 92, HUD_TEXT_Y, TEXT_CENTRE);   /* left of player 1's head, right of 2's */
+        sprite_draw(g_hat_sheet, FRAME_HUD_HEAD + hud[p].right, hud[p].head_x, HUD_HEAD_Y, 0, SCREEN_W, true);
+        text_draw(buf, hud[p].lives_x, HUD_TEXT_Y, TEXT_CENTRE);   /* left of a head on the left, right of one on the right */
     }
     if ((uint8_t)g_world.frame_count < 128)
         snprintf(buf, sizeof buf, "NIVEAU %i", level + 1);
     else
         snprintf(buf, sizeof buf, "TOP %i", g_session.high_score);
     text_draw(buf, SCREEN_W / 2, HUD_TITLE_Y, TEXT_CENTRE);
-    for (int p = 0, x = HUD_SCORE_X; p < num_players; p++, x += HUD_P2_DX) {
+    for (int p = 0; p < num_players; p++) {
         int32_t score = g_world.players[p].score;
         if (g_session.high_score < score) g_session.high_score = score;
         snprintf(buf, sizeof buf, "%i", score);
-        text_draw(buf, x, HUD_TEXT_Y, TEXT_CENTRE);
+        text_draw(buf, hud[p].score_x, HUD_TEXT_Y, TEXT_CENTRE);
     }
     if (g_world.password_timer) {
         g_world.password_timer--;
