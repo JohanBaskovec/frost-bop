@@ -1,6 +1,6 @@
 /* Files: the game directory (data/: pictures, maps, sounds, music) and the
  * save directory (controls.json). Names are relative paths with '/'
- * ("menu.png", "music/menu.ogg"). */
+ * ("logo.png", "music/menu.ogg"). */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>

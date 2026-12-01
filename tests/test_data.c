@@ -122,7 +122,7 @@ void shipped_files_are_all_there(void) {
         if (!exists(path)) t_fail(__FILE__, __LINE__, "sprite sheet %s is missing", path);
     }
     if (!exists(g_tileset.image)) t_fail(__FILE__, __LINE__, "the tile set's %s is missing", g_tileset.image);
-    const char *others[] = {"menu.png", "game_1.png", "game_2.png", "game_3.png", "game_4.png"};
+    const char *others[] = {"menu_bg.png", "logo.png", "game_1.png", "game_2.png", "game_3.png", "game_4.png"};
     for (size_t i = 0; i < sizeof others / sizeof *others; i++)
         if (!exists(others[i])) t_fail(__FILE__, __LINE__, "%s is missing", others[i]);
 

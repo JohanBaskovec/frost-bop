@@ -9,7 +9,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { sleep } from "./browser.mjs";
-import { ROOM, createRoom, joinByCode, line, readyAndStart } from "./menu.mjs";
+import { ROOM, createRoom, guestInRoom, holdKey, joinByCode, line, readyAndStart } from "./menu.mjs";
 import { startSite } from "./site.mjs";
 
 let site, browser, base;
@@ -150,8 +150,8 @@ test("the room before the game: settings, ready, start; a guest leaving frees th
     assert.deepEqual(host.logged(ENDED), [], "the room stays");
 
     const guest = await openGame(`&salle=${code}`);
-    await guest.waitFor("Module.fbNet.players.length === 2", 15_000, "the guest in the room");
-    await guest.key(" ");   /* PRET (selected at first), by key */
+    await guestInRoom(guest);
+    await holdKey(guest, " ");   /* PRET (selected at first), by key */
     await host.waitFor("Module.fbNet.players[1] === true", 10_000, "the guest ready");
 
     await host.click(...line(ROOM.DIFFICULTY));   /* NIVEAU : DIFFICILE: the guest isn't ready any more */

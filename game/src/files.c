@@ -88,7 +88,7 @@ uint8_t *map_free(uint8_t *data) {
 }
 
 /* ---------------------------------------------------------------- images */
-/* Picture <name> ("menu.png") on a new surface (magenta is see-through);
+/* Picture <name> ("logo.png") on a new surface (magenta is see-through, as is a PNG's alpha);
  * stops the game if it's missing or broken. */
 static Surface *picture_open(const char *name) {
     bool absent;

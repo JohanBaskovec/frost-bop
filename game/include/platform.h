@@ -100,5 +100,5 @@ void device_saved(void);
 /* ------------------------------------------------------------------ system */
 int32_t clock_ms(void);   /* CRT clock(): virtual milliseconds since startup (frames x 1000 / 60) */
 void message_box(const char *text, const char *caption);
-/* Files: vfs_read("menu.png", &size) and the rest of fb/vfs.h. */
+/* Files: vfs_read("logo.png", &size) and the rest of fb/vfs.h. */
 #include "fb/vfs.h"

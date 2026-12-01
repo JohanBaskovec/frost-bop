@@ -33,8 +33,8 @@
 
 Session g_session = {.num_players = 1, .local_players = 2, .difficulty = 1 /* normal */, .sound_on = 1, .music_on = 1};
 
-static Surface *splash_bg;          /* menu.png: the splash screen */
-static Surface *menu_bg;            /* menu.png with its logo half the size, at the top (logo_shrink) */
+static Surface *splash_bg;          /* the splash screen: menu_bg.png, and logo.png in the middle */
+static Surface *menu_bg;            /* the menu's: menu_bg.png, and logo.png half the size at the top */
 /* sound_<id>.ogg: SND_MENU_* are their slots */
 static const int16_t menu_sounds[] = {4, 9, 10, 0};
 enum { SND_MENU_QUIT, SND_MENU_MOVE, SND_MENU_PICK };
@@ -50,7 +50,9 @@ enum {
     LINES_ROW = (LINES_TOP - 16) / 16,    /* the lines (and their bob) are drawn from this row of 16-pixel cells down */
     SMALL_LOGO_TOP = 12,                  /* the small logo's top */
     BASELINE = 20,                        /* a line's text, below its top */
-    SPLASH_FRAMES = 120,                  /* the splash screen: 2 s (FB_SPLASH=frames changes it, for tests) */
+    SPLASH_FRAMES = 120,                  /* the splash screen: 2 s (FB_SPLASH=frames changes it, for tests)... */
+    SPLASH_FADE_IN = 20, SPLASH_FADE_OUT = 30,   /* ...from black, and to black at the end */
+    MENU_FADE_IN = 15,                    /* then the menu, from black */
     QUIT_FRAMES = 24,                     /* quitting waits for its sound (sound_4: 0.36 s) */
     REPEAT_DELAY = 24, REPEAT_EVERY = 6,  /* frames: up or down held moves again after REPEAT_DELAY, then every REPEAT_EVERY */
     CODE_LENGTH = 5, COPIED_FRAMES = 120,
@@ -112,6 +114,7 @@ static struct {
     bool drawn;                  /* the whole background has been drawn (else the next frame draws it) */
     bool splashed;               /* the splash screen has been shown */
     int16_t splash_frames;       /* ...for this many frames so far */
+    int16_t fade_in;             /* frames left of the menu's fade from black */
     int16_t quit_frames;         /* quitting: frames left for its sound */
     int heard_sel, heard_screen; /* the selection and screen the last frame (moving to an item has a sound) */
     bool heard_typing;
@@ -221,54 +224,45 @@ static void line_draw(const Page *p, int index) {
     big_text_draw(line->text, SCREEN_W / 2 + 8, LINES_TOP + index * LINE_SPACING + BASELINE + dy, flags);
 }
 
-/* The menu's background: menu.png's logo half the size, at the top, so
- * that the lines have room. The picture is a gradient, from top to bottom
- * (its left column), and the logo: what differs from it. Each 2 x 2 pixels of
- * the logo make one, blended with the gradient where they're the logo's edge. */
-static Surface *logo_shrink(const Surface *bg) {
-    enum { NEAR = 12,                /* the three colours' differences: up to NEAR, the gradient */
-           FAINT = 8, EDGE = 24 };   /* the largest colour's: up to FAINT, the gradient; from EDGE, the logo */
-    Surface *s = surface_create(bg->w, bg->h);
-    int l = bg->w, t = bg->h, r = 0, b = 0;   /* the logo's bounds */
-    for (int y = 0; y < bg->h; y++) {
-        const uint32_t *row = &bg->pixels[y * bg->pitch];
-        for (int x = 0; x < bg->w; x++) {
-            s->pixels[y * s->pitch + x] = row[0] & 0xffffff;
-            int d = 0;
-            for (int shift = 0; shift <= 16; shift += 8) d += abs((int)(row[x] >> shift & 255) - (int)(row[0] >> shift & 255));
-            if (d <= NEAR) continue;
-            if (x < l) l = x;
-            if (x >= r) r = x + 1;
-            if (y < t) t = y;
-            if (y >= b) b = y + 1;
+/* `s` half the size: each 2 x 2 pixels make one, their colours weighed by
+ * how opaque they are. */
+static Surface *half_size(const Surface *s) {
+    Surface *h = surface_create(s->w / 2, s->h / 2);
+    for (int y = 0; y < h->h; y++)
+        for (int x = 0; x < h->w; x++) {
+            int sum[3] = {0, 0, 0}, opaque = 0;
+            for (int k = 0; k < 4; k++) {
+                uint32_t p = s->pixels[(2 * y + k / 2) * s->pitch + 2 * x + k % 2];
+                int o = 255 - (int)(p >> 24);
+                for (int c = 0; c < 3; c++) sum[c] += (int)(p >> c * 8 & 255) * o;
+                opaque += o;
+            }
+            uint32_t out = (uint32_t)(255 - opaque / 4) << 24;
+            for (int c = 0; c < 3 && opaque; c++) out |= (uint32_t)(sum[c] / opaque) << c * 8;
+            h->pixels[y * h->pitch + x] = out;
+        }
+    return h;
+}
+
+/* A copy of the background `bg` with `logo` on it, at (x, y). */
+static Surface *with_logo(const Surface *bg, const Surface *logo, int x, int y) {
+    Surface *s = surface_create(SCREEN_W, SCREEN_H);
+    surface_blit(s, 0, 0, bg, 0, 0, bg->w, bg->h, false);
+    surface_blit(s, x, y, logo, 0, 0, logo->w, logo->h, true);
+    return s;
+}
+
+/* The back buffer darker: `light` 0 (black) .. 256 (as it is). */
+static void fade(int light) {
+    if (light >= 256) return;
+    uint32_t l = (uint32_t)(light < 0 ? 0 : light);
+    for (int y = 0; y < g_back->h; y++) {
+        uint32_t *row = &g_back->pixels[y * g_back->pitch];
+        for (int x = 0; x < g_back->w; x++) {
+            uint32_t p = row[x];
+            row[x] = ((p & 0xff00ffu) * l >> 8 & 0xff00ffu) | ((p & 0x00ff00u) * l >> 8 & 0x00ff00u);
         }
     }
-    int left = (l + r) / 2 - (r - l) / 4;   /* (where the middle was) */
-    for (int sy = t; sy + 1 < b; sy += 2)
-        for (int sx = l; sx + 1 < r; sx += 2) {
-            int x = left + (sx - l) / 2, y = SMALL_LOGO_TOP + (sy - t) / 2;
-            if (x < 0 || x >= s->w || y < 0 || y >= s->h) continue;
-            int sum[3] = {0, 0, 0}, weight = 0;   /* the logo's colour (times its weight, 0 .. 255 per pixel) */
-            for (int k = 0; k < 4; k++) {
-                const uint32_t *row = &bg->pixels[(sy + k / 2) * bg->pitch];
-                uint32_t p = row[sx + k % 2];
-                int d = 0;
-                for (int c = 0; c < 3; c++) {
-                    int diff = abs((int)(p >> c * 8 & 255) - (int)(row[0] >> c * 8 & 255));
-                    if (diff > d) d = diff;
-                }
-                int w = d <= FAINT ? 0 : d >= EDGE ? 255 : (d - FAINT) * 255 / (EDGE - FAINT);
-                for (int c = 0; c < 3; c++) sum[c] += (int)(p >> c * 8 & 255) * w;
-                weight += w;
-            }
-            uint32_t *d = &s->pixels[y * s->pitch + x], out = 0;
-            for (int c = 0; c < 3; c++) {
-                int under = (int)(*d >> c * 8 & 255);
-                out |= (uint32_t)((sum[c] + under * (4 * 255 - weight)) / (4 * 255)) << c * 8;
-            }
-            *d = out;
-        }
-    return s;
 }
 
 /* Redraw the dirty cells from the background, counting the dirty counters down. */
@@ -294,13 +288,17 @@ static void page_draw(const Page *p) {
     text_entry(p->typing);
     for (int row = menu.drawn ? LINES_ROW : 0; row < DIRTY_H; row++)
         for (int col = 0; col < DIRTY_W; col++) dirty_mark(col, row, 2);
-    menu.drawn = true;
+    menu.drawn = menu.fade_in == 0;   /* (fading: all of it each frame, and the frame after, in both buffers) */
     /* the cursor's whole picture (40 x 30, from above and left of the mouse), for this frame and the next two */
     sprite_mark_dirty(g_big_font, CURSOR_FRAME, g_ui.mouse_x + CURSOR_DX, g_ui.mouse_y + CURSOR_DY, 3);
     redraw_dirty(menu_bg);
     for (int i = 0; i < MAX_LINES; i++)
         if (p->lines[i].kind != LINE_EMPTY) line_draw(p, i);
     sprite_draw(g_big_font, CURSOR_FRAME, g_ui.mouse_x + CURSOR_DX, g_ui.mouse_y + CURSOR_DY, 0, SCREEN_W, true);
+    if (menu.fade_in > 0) {
+        fade(256 * (MENU_FADE_IN + 1 - menu.fade_in) / (MENU_FADE_IN + 1));
+        menu.fade_in--;
+    }
     gfx_flip();
 }
 
@@ -803,7 +801,8 @@ static void move_sound(void) {
     menu.heard_typing = menu.typing;
 }
 
-/* The splash screen: menu.png, its big logo. Typed text and clicks meanwhile don't count. */
+/* The splash screen: the big logo, from black and back to black; then the
+ * menu comes from black. Typed text and clicks meanwhile don't count. */
 static Step splash(void) {
     static int length = -1;
     if (length < 0) {
@@ -819,10 +818,15 @@ static Step splash(void) {
         menu.mouse_x = g_ui.mouse_x;
         menu.mouse_y = g_ui.mouse_y;
         menu.drawn = false;
+        menu.fade_in = MENU_FADE_IN;
+        splash_bg = surface_release(splash_bg);
         return STEP_DONE;
     }
-    menu.splash_frames++;
+    int f = menu.splash_frames++, left = length - f;   /* (this frame and those after) */
+    int light = f < SPLASH_FADE_IN ? 256 * (f + 1) / (SPLASH_FADE_IN + 1) : 256;
+    if (left <= SPLASH_FADE_OUT) light = light * (left - 1) / SPLASH_FADE_OUT;
     gfx_blit(splash_bg, 0, 0, SCREEN_W, SCREEN_H, 0, 0, false);
+    fade(light);
     gfx_flip();
     return STEP_WAIT;
 }
@@ -836,12 +840,19 @@ Step menu_step(void) {
             sound_load(menu_sounds);
             menu.phase = LOADING;
             break;
-        case LOADING:
-            if (screen_picture_load(&menu.load, "menu.png", &splash_bg) == STEP_WAIT) return STEP_WAIT;
-            menu_bg = logo_shrink(splash_bg);
+        case LOADING: {
+            Surface *bg;
+            if (screen_picture_load(&menu.load, "menu_bg.png", &bg) == STEP_WAIT) return STEP_WAIT;
+            Surface *logo = picture_load("logo.png"), *small = half_size(logo);
+            if (!menu.splashed) splash_bg = with_logo(bg, logo, (SCREEN_W - logo->w) / 2, (SCREEN_H - logo->h) / 2);
+            menu_bg = with_logo(bg, small, (SCREEN_W - small->w) / 2, SMALL_LOGO_TOP);
+            surface_free(small);
+            surface_free(logo);
+            surface_free(bg);
             menu_load();
             menu.phase = menu.splashed ? RUN : SPLASH;
             break;
+        }
         case SPLASH:
             if (splash() == STEP_WAIT) return STEP_WAIT;
             menu.phase = RUN;
