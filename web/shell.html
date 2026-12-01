@@ -441,7 +441,9 @@ const fbNet = {
     Module.HEAPU8.set(bytes, Module._fb_net_buffer());
     return true;
   },
-  remoteAway: false,
+  remoteAway: new Set(),   /* the players whose game is in the background */
+  count: 0,                /* the players in the game */
+  you: 0,
   connect(path) {
     this.close();
     if (!VERSION.startsWith("@")) path += (path.includes("?") ? "&" : "?") + "v=" + VERSION;
@@ -468,26 +470,32 @@ const fbNet = {
       case "room":
         this.room = m;   /* (for tests: the code is otherwise only on screen) */
         this.toGame(new TextEncoder().encode(m.code));
-        Module._fb_net_room(m.role === "guest" ? 1 : 0, m.code.length, m.level, m.difficulty, m.n | 0);
+        Module._fb_net_room(m.role === "guest" ? 1 : 0, m.code.length, m.level, m.difficulty, m.size | 0, m.n | 0);
         break;
       case "settings":
-        Object.assign(this.room, { level: m.level, difficulty: m.difficulty, n: m.n });
-        Module._fb_net_settings(m.level, m.difficulty, m.n | 0);
+        Object.assign(this.room, { level: m.level, difficulty: m.difficulty, size: m.size, n: m.n });
+        Module._fb_net_settings(m.level, m.difficulty, m.size | 0, m.n | 0);
         break;
       case "players":
         this.players = m.players.map(p => !!p.ready);   /* (for tests too) */
-        Module._fb_net_players(m.players.length, this.players.reduce((bits, ready, i) => bits | (ready ? 1 << i : 0), 0));
+        this.you = m.you | 0;
+        Module._fb_net_players(m.players.length, this.players.reduce((bits, ready, i) => bits | (ready ? 1 << i : 0), 0), this.you);
         break;
       case "start":
-        Module._fb_net_start(m.seed >>> 0, m.delay);
+        this.count = m.players | 0;
+        Module._fb_net_start(m.seed >>> 0, m.delay, this.count, m.you | 0);
         if (document.hidden) this.away(true);
         break;
       case "away":
-        this.remoteAway = !!m.away;
-        Module._fb_net_away(this.remoteAway ? 1 : 0);
+        if (m.away) this.remoteAway.add(m.player);
+        else this.remoteAway.delete(m.player);
+        Module._fb_net_away(m.player | 0, m.away ? 1 : 0);
         this.showWaiting();
         break;
-      case "left": closed(NET_END.LEFT); break;
+      case "left":   /* (a player number: they left the game; none: the host left the room) */
+        if (typeof m.player === "number") Module._fb_net_left(m.player);
+        else closed(NET_END.LEFT);
+        break;
       case "error": closed(m.error === "pleine" ? NET_END.FULL : m.error === "version" ? NET_END.VERSION : NET_END.NOT_FOUND); break;
       }
     };
@@ -501,7 +509,8 @@ const fbNet = {
     this.room = null;
     this.players = [];
     if (ws) ws.close();
-    this.remoteAway = false;
+    this.remoteAway.clear();
+    this.count = 0;
     this.waiting(false);
   },
   /* On phones the room's link goes to the share sheet (messages, mail...); elsewhere to the clipboard. */
@@ -521,7 +530,9 @@ const fbNet = {
     this.showWaiting();
   },
   showWaiting() {
-    $("waiting").textContent = this.remoteAway ? "L'autre joueur s'est absenté…" : "En attente de l'autre joueur…";
+    const two = this.count <= 2;
+    $("waiting").textContent = this.remoteAway.size ? (two ? "L'autre joueur s'est absenté…" : "Un joueur s'est absenté…")
+                                                    : two ? "En attente de l'autre joueur…" : "En attente des autres joueurs…";
     document.body.classList.toggle("waiting", this.waitingOn);
   },
 };

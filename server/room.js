@@ -1,50 +1,59 @@
-/* An online room: the host (who created it, player 1) and a guest (player
- * 2), each on a WebSocket. Until the game starts, the room is a lobby: the
- * host can change its settings, the guest says when they're ready, and the
- * host starts the game once they are. A guest who leaves before the start
- * frees the place for another. Once started, the room relays the game's
- * data from one player to the other, and closes when either leaves.
+/* An online room: the host (who created it, player 1) and guests (players 2
+ * to 4), each on a WebSocket. The room has a size, 2 to 4 (the host sets
+ * it): the players its game needs. Until the game starts, the room is a
+ * lobby: the host can change its settings, each guest says when they're
+ * ready, and the host starts the game once the room is full and they all
+ * are. A guest who leaves before the start frees the place for another (the
+ * players after them move up). Once started, the room relays the game's data
+ * from each player to the others.
  *
  * Messages from the room (text, JSON):
- *   {"t":"room","code":"KXQTM","role":"host"|"guest","level":N,"difficulty":D,"n":S}
- *        on connecting: the room's settings (level 0-based, difficulty 0..3)
- *        and their number S (it goes up by one each time they change)
- *   {"t":"settings","level":N,"difficulty":D,"n":S}
- *        the host changed the settings (sent to both)
- *   {"t":"players","players":[{"ready":B}, ...]}
+ *   {"t":"room","code":"KXQTM","role":"host"|"guest","level":N,"difficulty":D,"size":P,"n":S}
+ *        on connecting: the room's settings (level 0-based, difficulty 0..3,
+ *        size 2..4) and their number S (it goes up by one each time the level
+ *        or difficulty changes)
+ *   {"t":"settings","level":N,"difficulty":D,"size":P,"n":S}
+ *        the host changed the settings (sent to all)
+ *   {"t":"players","players":[{"ready":B}, ...],"you":I}
  *        who's in the room, in player order (the host first, always ready),
- *        each time that or someone's readiness changes
+ *        and which of them this player is (0-based), each time that or
+ *        someone's readiness changes
  *   {"t":"ping","n":i}   answer {"t":"pong","n":i} (PINGS of them, one at a time)
- *   {"t":"start","seed":S,"delay":F}
- *        the host started the game: play. S: random seed (0 .. 2^32 - 1); F:
- *        input delay in frames (MIN_DELAY..MAX_DELAY), from the two pings
- *   {"t":"left"}         the host left before the start, or the other player
- *                        after it (or lost the connection); the room closes
- *   {"t":"away","away":true|false}
- *        the other player's game went to the background / came back
+ *   {"t":"start","seed":S,"delay":F,"players":P,"you":I}
+ *        the host started the game: play, P players, this one player I
+ *        (0-based). S: random seed (0 .. 2^32 - 1); F: input delay in frames
+ *        (MIN_DELAY..MAX_DELAY), from the pings
+ *   {"t":"left"}         the host left before the start; the room closes
+ *   {"t":"left","player":I}
+ *        player I left the game (or lost the connection); the room goes on
+ *        for the others (whose game may be ending too)
+ *   {"t":"away","away":true|false,"player":I}
+ *        player I's game went to the background / came back
  *   {"t":"error","error":"introuvable"|"pleine"|"version"}
- *        no such room (any more) / it already has two players / the host's
- *        game is another version; the room closes the socket (code 4004 /
- *        4009 / 4026)
+ *        no such room (any more) / it has all its players, or its game has
+ *        started / the host's game is another version; the room closes the
+ *        socket (code 4004 / 4009 / 4026)
  * Messages to the room (text, JSON), before the start:
- *   {"t":"settings","level":N,"difficulty":D}   the host's new settings; the
- *        guest isn't ready any more (they haven't seen them)
- *   {"t":"ready","ready":B,"n":S}   the guest is ready (or not) to play with
+ *   {"t":"settings","level":N,"difficulty":D,"size":P}   the host's new
+ *        settings (the size: not fewer than the players there); a new level
+ *        or difficulty: the guests aren't ready any more (they haven't seen it)
+ *   {"t":"ready","ready":B,"n":S}   a guest is ready (or not) to play with
  *        settings number S: ignored if they've changed since
- *   {"t":"start"}        the host starts the game: once the guest is ready
- *        and both have been pinged
- * and at any time pongs, and {"t":"away","away":B}, passed on to the other
- * player. Messages from the wrong player, or out of place, are ignored.
+ *   {"t":"start"}        the host starts the game: once the room is full,
+ *        every guest ready, and all of them pinged
+ * and at any time pongs, and {"t":"away","away":B}, passed on to the others.
+ * Messages from the wrong player, or out of place, are ignored.
  * Binary messages (up to MAX_BINARY bytes) are the game's: once the game has
- * started, each goes as it is to the other player, in order. The room doesn't
- * read them.
+ * started, each goes to the other players, in order, after a byte: the
+ * sender's player number (0-based). The room doesn't read them.
  *
  * The object hibernates between messages (WebSocket Hibernation API): what it
  * knows is in each socket's attachment (the settings in the host's), and its
  * tag says who it is. */
 import { DurableObject } from "cloudflare:workers";
 
-import { CLOSE_FULL, CLOSE_LEFT, CLOSE_NOT_FOUND, CLOSE_VERSION, MAX_BINARY, MAX_LEVEL, PINGS, inputDelay } from "./protocol.js";
+import { CLOSE_FULL, CLOSE_LEFT, CLOSE_NOT_FOUND, CLOSE_VERSION, MAX_BINARY, MAX_LEVEL, MAX_PLAYERS, MIN_PLAYERS, PINGS,
+         inputDelay } from "./protocol.js";
 
 const wholeIn = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
 
@@ -52,28 +61,31 @@ export class Room extends DurableObject {
     async fetch(request) {
         const url = new URL(request.url);
         const host = this.ctx.getWebSockets("host")[0];
-        const guest = this.ctx.getWebSockets("guest")[0];
 
         if (url.pathname === "/create") {
-            if (host || guest) return new Response("code in use", { status: 409 });
+            if (this.ctx.getWebSockets().length) return new Response("code in use", { status: 409 });
             const settings = {
                 code: url.searchParams.get("code"),
                 level: Number(url.searchParams.get("level")),
                 difficulty: Number(url.searchParams.get("difficulty")),
+                size: MIN_PLAYERS,
                 version: url.searchParams.get("version") ?? "",
                 n: 0,
+                joins: 0,   /* guests so far: their order */
             };
-            const ws = this.accept("host", settings);
+            const ws = this.accept("host", settings, 0);
             this.sendPlayers();
             return ws;
         }
 
         /* /join: refusals go over the socket, as a browser can't see why an upgrade failed */
         if (!host) return this.refuse("introuvable", CLOSE_NOT_FOUND, "no such room");
-        if (guest) return this.refuse("pleine", CLOSE_FULL, "room full");
-        const settings = host.deserializeAttachment().settings;
+        const h = host.deserializeAttachment(), settings = h.settings;
+        if (h.started || this.players().length >= settings.size) return this.refuse("pleine", CLOSE_FULL, "room full");
         if ((url.searchParams.get("version") ?? "") !== settings.version) return this.refuse("version", CLOSE_VERSION, "another version");
-        const ws = this.accept("guest", settings);
+        settings.joins++;
+        host.serializeAttachment(h);
+        const ws = this.accept("guest", settings, settings.joins);
         this.sendPlayers();
         return ws;
     }
@@ -86,12 +98,13 @@ export class Room extends DurableObject {
         return new Response(null, { status: 101, webSocket: client });
     }
 
-    accept(role, settings) {
+    accept(role, settings, order) {
         const [client, server] = Object.values(new WebSocketPair());
         this.ctx.acceptWebSocket(server, [role]);
-        server.serializeAttachment({ role, settings: role === "host" ? settings : null, pings: 0, rtt: Infinity, sentAt: 0,
-                                     started: false, ready: role === "host", startWanted: false });
-        server.send(JSON.stringify({ t: "room", role, code: settings.code, level: settings.level, difficulty: settings.difficulty, n: settings.n }));
+        server.serializeAttachment({ role, order, settings: role === "host" ? settings : null, pings: 0, rtt: Infinity, sentAt: 0,
+                                     started: false, player: -1, ready: role === "host", startWanted: false });
+        server.send(JSON.stringify({ t: "room", role, code: settings.code, level: settings.level, difficulty: settings.difficulty,
+                                     size: settings.size, n: settings.n }));
         this.ping(server);
         return new Response(null, { status: 101, webSocket: client });
     }
@@ -103,25 +116,30 @@ export class Room extends DurableObject {
         ws.send(JSON.stringify({ t: "ping", n: a.pings }));
     }
 
-    other(ws) {
-        return this.ctx.getWebSockets().find(s => s !== ws);
+    /* The players still here (`leaving`: one that's going), in player order: the host, then the guests as they came. */
+    players(leaving = null) {
+        return this.ctx.getWebSockets().filter(s => s !== leaving)
+            .map(s => [s, s.deserializeAttachment()]).sort((x, y) => x[1].order - y[1].order).map(([s]) => s);
     }
 
-    /* The players still here (`leaving`: one that's going), host first. */
-    players(leaving = null) {
-        return ["host", "guest"].map(tag => this.ctx.getWebSockets(tag).find(s => s !== leaving)).filter(Boolean);
+    host() {
+        return this.ctx.getWebSockets("host")[0];
     }
 
     sendPlayers(leaving = null) {
         const players = this.players(leaving);
-        const msg = JSON.stringify({ t: "players", players: players.map(s => ({ ready: s.deserializeAttachment().ready })) });
-        for (const s of players) s.send(msg);
+        const list = players.map(s => ({ ready: s.deserializeAttachment().ready }));
+        players.forEach((s, you) => s.send(JSON.stringify({ t: "players", players: list, you })));
     }
 
     async webSocketMessage(ws, message) {
+        const a = ws.deserializeAttachment();
         if (typeof message !== "string") {
-            const other = this.other(ws);
-            if (other && message.byteLength <= MAX_BINARY && ws.deserializeAttachment().started) other.send(message);
+            if (!a.started || message.byteLength > MAX_BINARY) return;
+            const data = new Uint8Array(message.byteLength + 1);
+            data[0] = a.player;
+            data.set(new Uint8Array(message), 1);
+            for (const s of this.ctx.getWebSockets()) if (s !== ws && s.deserializeAttachment().started) s.send(data);
             return;
         }
         let msg;
@@ -130,11 +148,13 @@ export class Room extends DurableObject {
         } catch {
             return;
         }
-        const a = ws.deserializeAttachment();
         switch (msg?.t) {
-        case "away":
-            this.other(ws)?.send(JSON.stringify({ t: "away", away: msg.away === true }));
+        case "away": {
+            const player = a.started ? a.player : this.players().indexOf(ws);
+            const away = JSON.stringify({ t: "away", away: msg.away === true, player });
+            for (const s of this.ctx.getWebSockets()) if (s !== ws) s.send(away);
             break;
+        }
         case "pong":
             if (msg.n !== a.pings || a.pings >= PINGS) return;
             a.rtt = Math.min(a.rtt, Date.now() - a.sentAt);
@@ -143,18 +163,24 @@ export class Room extends DurableObject {
             if (a.pings < PINGS) this.ping(ws);
             else this.maybeStart();
             break;
-        case "settings":
-            if (a.role !== "host" || a.started || !wholeIn(msg.level, 0, MAX_LEVEL) || !wholeIn(msg.difficulty, 0, 3)) return;
-            a.settings = { ...a.settings, level: msg.level, difficulty: msg.difficulty, n: a.settings.n + 1 };
+        case "settings": {
+            if (a.role !== "host" || a.started || !wholeIn(msg.level, 0, MAX_LEVEL) || !wholeIn(msg.difficulty, 0, 3) ||
+                !wholeIn(msg.size, Math.max(MIN_PLAYERS, this.players().length), MAX_PLAYERS))
+                return;
+            const s = a.settings, seen = msg.level === s.level && msg.difficulty === s.difficulty;
+            a.settings = { ...s, level: msg.level, difficulty: msg.difficulty, size: msg.size, n: s.n + (seen ? 0 : 1) };
             a.startWanted = false;
             ws.serializeAttachment(a);
-            for (const s of this.players()) s.send(JSON.stringify({ t: "settings", level: msg.level, difficulty: msg.difficulty, n: a.settings.n }));
-            this.setReady(this.ctx.getWebSockets("guest")[0], false);
+            const settings = JSON.stringify({ t: "settings", level: msg.level, difficulty: msg.difficulty, size: msg.size, n: a.settings.n });
+            for (const p of this.players()) p.send(settings);
+            if (!seen) for (const guest of this.ctx.getWebSockets("guest")) this.setReady(guest, false);
+            this.sendPlayers();
             break;
+        }
         case "ready": {
-            const host = this.ctx.getWebSockets("host")[0];
+            const host = this.host();
             if (a.role !== "guest" || a.started || !host || msg.n !== host.deserializeAttachment().settings.n) return;
-            this.setReady(ws, msg.ready === true);
+            if (this.setReady(ws, msg.ready === true)) this.sendPlayers();
             break;
         }
         case "start":
@@ -166,37 +192,39 @@ export class Room extends DurableObject {
         }
     }
 
+    /* A guest ready or not; true if that changed. Not ready: the host's start waits for them again. */
     setReady(ws, ready) {
-        if (!ws) return;
         const a = ws.deserializeAttachment();
-        if (a.ready === ready) return;
+        if (a.ready === ready) return false;
         a.ready = ready;
         ws.serializeAttachment(a);
         if (!ready) this.unwant();
-        this.sendPlayers();
+        return true;
     }
 
-    /* The host's start waits for the guest's being ready again. */
     unwant() {
-        const host = this.ctx.getWebSockets("host")[0];
+        const host = this.host();
         if (!host) return;
         const h = host.deserializeAttachment();
         h.startWanted = false;
         host.serializeAttachment(h);
     }
 
-    /* The host asked to start, the guest is ready, and both are pinged: start. */
+    /* The host asked to start, the room is full, the guests are ready, and all are pinged: start. */
     maybeStart() {
-        const [host] = this.ctx.getWebSockets("host"), [guest] = this.ctx.getWebSockets("guest");
-        if (!host || !guest) return;
-        const h = host.deserializeAttachment(), g = guest.deserializeAttachment();
-        if (!h.startWanted || !g.ready || h.pings < PINGS || g.pings < PINGS || h.started) return;
-        const start = JSON.stringify({ t: "start", seed: crypto.getRandomValues(new Uint32Array(1))[0], delay: inputDelay(h.rtt, g.rtt) });
-        for (const [ws, a] of [[host, h], [guest, g]]) {
+        const host = this.host();
+        if (!host) return;
+        const h = host.deserializeAttachment();
+        const players = this.players(), all = players.map(s => s.deserializeAttachment());
+        if (!h.startWanted || h.started || players.length !== h.settings.size || all.some(p => !p.ready || p.pings < PINGS)) return;
+        const seed = crypto.getRandomValues(new Uint32Array(1))[0], delay = inputDelay(...all.map(p => p.rtt));
+        players.forEach((ws, you) => {
+            const a = ws === host ? h : all[you];
             a.started = true;
+            a.player = you;
             ws.serializeAttachment(a);
-            ws.send(start);
-        }
+            ws.send(JSON.stringify({ t: "start", seed, delay, players: players.length, you }));
+        });
     }
 
     async webSocketClose(ws) {
@@ -207,8 +235,8 @@ export class Room extends DurableObject {
         this.leave(ws);
     }
 
-    /* A player left. Before the start, a guest's place is free again; else
-     * the other player is told, and the room closes. */
+    /* A player left. Before the start, a guest's place is free again, and
+     * the host's leaving closes the room; after it, the others are told. */
     leave(ws) {
         let a = null;
         try {
@@ -221,18 +249,28 @@ export class Room extends DurableObject {
         } catch {
             /* already closed */
         }
-        if (a?.role === "guest" && !a.started) {
+        if (!a) return;
+        const others = this.ctx.getWebSockets().filter(s => s !== ws);
+        if (a.started) {
+            const left = JSON.stringify({ t: "left", player: a.player });
+            for (const s of others) {
+                try {
+                    s.send(left);
+                } catch {
+                    /* already closed */
+                }
+            }
+        } else if (a.role === "guest") {
             this.unwant();
             this.sendPlayers(ws);
-            return;
-        }
-        for (const other of this.ctx.getWebSockets()) {
-            if (other === ws) continue;
-            try {
-                other.send(JSON.stringify({ t: "left" }));
-                other.close(CLOSE_LEFT, "the other player left");
-            } catch {
-                /* already closed */
+        } else {
+            for (const s of others) {
+                try {
+                    s.send(JSON.stringify({ t: "left" }));
+                    s.close(CLOSE_LEFT, "the host left");
+                } catch {
+                    /* already closed */
+                }
             }
         }
     }

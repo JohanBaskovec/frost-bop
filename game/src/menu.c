@@ -45,7 +45,7 @@ static const char *const difficulty_names[4] = {
 enum { BIG_PLAIN = 1, BIG_HIGHLIGHT = 43, CURSOR_FRAME = 0 };   /* menu font frames: glyph + BIG_* */
 enum { CURSOR_DX = 6, CURSOR_DY = 18 };   /* where the cursor's frame is drawn, from the mouse */
 enum {
-    MAX_LINES = 9,
+    MAX_LINES = 12,
     LINES_TOP = 132, LINE_SPACING = 28,   /* line n is from LINES_TOP + n * LINE_SPACING (the mouse's over it) */
     LINES_ROW = (LINES_TOP - 16) / 16,    /* the lines (and their bob) are drawn from this row of 16-pixel cells down */
     SMALL_LOGO_TOP = 12,                  /* the small logo's top */
@@ -64,7 +64,7 @@ enum { SCREEN_MAIN, SCREEN_OPTIONS, SCREEN_SOLO, SCREEN_MULTI, SCREEN_LOCAL, SCR
 /* What picking a line does. */
 enum {
     DO_NOTHING, DO_SOLO, DO_MULTI, DO_OPTIONS, DO_QUIT, DO_SOUND, DO_MUSIC, DO_BACK, DO_NEW_GAME, DO_DIFFICULTY,
-    DO_PASSWORD, DO_LOCAL, DO_ONLINE, DO_CREATE, DO_JOIN, DO_COPY, DO_START, DO_READY, DO_PLAYERS, DO_KEYS,
+    DO_PASSWORD, DO_LOCAL, DO_ONLINE, DO_CREATE, DO_JOIN, DO_COPY, DO_START, DO_READY, DO_PLAYERS, DO_KEYS, DO_SIZE,
     DO_PLAYER_KEYS,   /* + player (0 .. MAX_PLAYERS - 1) */
     DO_BIND = DO_PLAYER_KEYS + MAX_PLAYERS,   /* + the line's action (KEY_ACTIONS) */
 };
@@ -368,7 +368,7 @@ static const char *net_message(int why) {
     case NET_END_UNAVAILABLE: return "PAS DE JEU EN LIGNE ICI";
     case NET_END_NOT_FOUND: return "SALLE INTROUVABLE";
     case NET_END_FULL: return "SALLE PLEINE";
-    case NET_END_LEFT: return "L'AUTRE JOUEUR EST PARTI";
+    case NET_END_LEFT: return net_size() > 2 ? "UN JOUEUR EST PARTI" : "L'AUTRE JOUEUR EST PARTI";
     case NET_END_DESYNC: return "PARTIES DESYNCHRONISEES";
     case NET_END_PROTOCOL: return "ERREUR DE CONNEXION";
     case NET_END_VERSION: return "VERSIONS DIFFERENTES : RECHARGEZ";
@@ -376,28 +376,36 @@ static const char *net_message(int why) {
     }
 }
 
-/* The room: the host's items and the guest's "ready" are in the same places (the guest
- * has no password or link to give). */
+/* The room's lines: the host's items and the guests' "ready" are in the same
+ * places (a guest has no password or link to give); room for all the
+ * players, whatever the room's size, so that the items below stay put. */
+enum {
+    ROOM_CODE, ROOM_PASSWORD, ROOM_START, ROOM_DIFFICULTY, ROOM_SIZE, ROOM_PLAYER,   /* (player 1's; the others' after) */
+    ROOM_LINK = ROOM_PLAYER + NET_PLAYERS, ROOM_GO, ROOM_BACK,
+};
+_Static_assert((int)ROOM_BACK < (int)MAX_LINES, "the room's lines fit");
+
 static void room_page(Page *p) {
-    item(p, 8, DO_BACK, "RETOUR");
+    item(p, ROOM_BACK, DO_BACK, "RETOUR");
     if (net_state() != NET_WAITING) {
-        info(p, 0, "CONNEXION...");
+        info(p, ROOM_CODE, "CONNEXION...");
         return;
     }
     bool host = net_role() == 0;
-    put(p, 0, LINE_INFO, DO_NOTHING, "SALLE %s", net_code());
-    if (host) item(p, 1, DO_PASSWORD, "MOT DE PASSE");
-    put(p, 2, LINE_INFO, DO_NOTHING, "DEPART : NIVEAU %d", net_level() + 1);
-    put(p, 3, host ? LINE_ITEM : LINE_INFO, DO_DIFFICULTY, "%s", difficulty_name(net_difficulty()));
-    for (int i = 0; i < NET_PLAYERS; i++)
-        put(p, 4 + i, LINE_INFO, DO_NOTHING, "JOUEUR %d : %s", i + 1,
+    put(p, ROOM_CODE, LINE_INFO, DO_NOTHING, "SALLE %s", net_code());
+    if (host) item(p, ROOM_PASSWORD, DO_PASSWORD, "MOT DE PASSE");
+    put(p, ROOM_START, LINE_INFO, DO_NOTHING, "DEPART : NIVEAU %d", net_level() + 1);
+    put(p, ROOM_DIFFICULTY, host ? LINE_ITEM : LINE_INFO, DO_DIFFICULTY, "%s", difficulty_name(net_difficulty()));
+    put(p, ROOM_SIZE, host ? LINE_ITEM : LINE_INFO, DO_SIZE, "JOUEURS : %d", net_size());
+    for (int i = 0; i < net_size(); i++)
+        put(p, ROOM_PLAYER + i, LINE_INFO, DO_NOTHING, "JOUEUR %d : %s", i + 1,
             i >= net_players() ? "EN ATTENTE" : net_ready(i) ? "PRET" : "PAS PRET");
     if (host) {
-        item(p, 6, DO_COPY, net_platform_link_shares() ? "PARTAGER LE LIEN"   /* (the phone's share menu) */
-                            : menu.copied ? "LIEN COPIE !" : "COPIER LE LIEN");
-        put(p, 7, net_can_start() ? LINE_ITEM : LINE_OFF, DO_START, "COMMENCER");
+        item(p, ROOM_LINK, DO_COPY, net_platform_link_shares() ? "PARTAGER LE LIEN"   /* (the phone's share menu) */
+                                    : menu.copied ? "LIEN COPIE !" : "COPIER LE LIEN");
+        put(p, ROOM_GO, net_can_start() ? LINE_ITEM : LINE_OFF, DO_START, "COMMENCER");   /* (once the room's full and ready) */
     } else {
-        item(p, 7, DO_READY, net_ready(net_role()) ? "PRET : OUI" : "PRET : NON");
+        item(p, ROOM_GO, DO_READY, net_ready(net_role()) ? "PRET : OUI" : "PRET : NON");
     }
 }
 
@@ -573,7 +581,7 @@ static void act(int action, int dir) {
         menu.done = true;
         break;
     case DO_DIFFICULTY:
-        if (menu.screen == SCREEN_ROOM) net_set_settings(net_level(), cycle(net_difficulty(), dir, 4));
+        if (menu.screen == SCREEN_ROOM) net_set_settings(net_level(), cycle(net_difficulty(), dir, 4), net_size());
         else g_session.difficulty = (int16_t)cycle(g_session.difficulty, dir, 4);
         break;
     case DO_PASSWORD:
@@ -602,6 +610,11 @@ static void act(int action, int dir) {
     case DO_START: net_start(); break;
     case DO_READY: net_set_ready(!net_ready(net_role())); break;
     case DO_PLAYERS: g_session.local_players = (int16_t)(2 + cycle(g_session.local_players - 2, dir, MAX_PLAYERS - 1)); break;
+    case DO_SIZE: {   /* the room's size: not below the players there */
+        int least = net_players() > 2 ? net_players() : 2;
+        net_set_settings(net_level(), net_difficulty(), least + cycle(net_size() - least, dir, NET_PLAYERS - least + 1));
+        break;
+    }
     case DO_KEYS: go(SCREEN_KEYS, SEL_FIRST); break;
     default:
         if (action >= DO_PLAYER_KEYS && action < DO_PLAYER_KEYS + MAX_PLAYERS) {
@@ -655,7 +668,7 @@ static void password_enter(void) {
         menu.password[0] = 0;
         return;
     } else if (room) {
-        net_set_settings(level, net_difficulty());
+        net_set_settings(level, net_difficulty(), net_size());
     } else {
         g_session.start_level = (int16_t)level;
     }
@@ -745,7 +758,7 @@ static void menu_input(void) {
     } else if (pressed & (INPUT_LEFT | INPUT_RIGHT)) {   /* a setting: the previous or next one */
         if (line && line->kind == LINE_ITEM &&
             (line->action == DO_DIFFICULTY || line->action == DO_SOUND || line->action == DO_MUSIC ||
-             line->action == DO_PLAYERS))
+             line->action == DO_PLAYERS || line->action == DO_SIZE))
             act(line->action, pressed & INPUT_LEFT ? -1 : 1);
     }
 }

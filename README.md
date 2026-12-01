@@ -28,7 +28,7 @@ Gamepads 1 to 4 control players 1 to 4. Alt+Enter toggles fullscreen.
 Escape leaves a game.
 
 The game opens on its logo for two seconds (from black and back), then the menu: UN JOUEUR, MULTIJOUEUR (LOCAL: 2 to 4 players on this computer,
-JOUEURS says how many; or EN LIGNE, two players), OPTIONS (sounds, music,
+JOUEURS says how many; or EN LIGNE, 2 to 4 players), OPTIONS (sounds, music,
 and CONFIGURATION DES TOUCHES: each player's left, up, down, right and fire
 keys; pick one, then press its new key, or Escape to keep it) and QUITTER.
 A one-player or local game has its difficulty (NIVEAU) and a password,
@@ -62,18 +62,20 @@ and used from the next start.
 
 **Online (web version):** MULTIJOUEUR, EN LIGNE, then CREER UNE SALLE,
 which gives a room code and COPIER LE LIEN a link to send (PARTAGER LE LIEN
-on phones: the share sheet); the other player opens the link, or picks
-REJOINDRE UNE SALLE and types the code. In the room, its creator (player 1)
-sets the difficulty and a password (the starting level) and sees who's
-there; the other player (player 2) says they're ready with PRET (changing
-the settings makes them say it again), and the creator then starts with
-COMMENCER. If the other player leaves before that, someone else can join.
+on phones: the share sheet); the other players open the link, or pick
+REJOINDRE UNE SALLE and type the code. In the room, its creator (player 1)
+sets the difficulty, a password (the starting level) and how many play
+(JOUEURS: 2 to 4, never fewer than are already there), and sees who's
+there; each of the others (players 2 to 4, in the order they came) says
+they're ready with PRET (a new level or difficulty makes them say it
+again), and once the room is full and they all are, the creator starts
+with COMMENCER. If a player leaves before that, someone else can join.
 Each plays with their own player 1 keys or first gamepad. Inputs take
 effect a few frames later (more on slower connections); the game pauses
-when the other player's input is late, and ends after 30 seconds without
-it, or 3 minutes if they've switched to another app. Both players need the
-same version of the game (else: VERSIONS DIFFERENTES : RECHARGEZ; reloading
-the page gets the new one).
+when a player's input is late, and ends after 30 seconds without it, or 3
+minutes if they've switched to another app, or if a player leaves. All the
+players need the same version of the game (else: VERSIONS DIFFERENTES :
+RECHARGEZ; reloading the page gets the new one).
 
 The keys set in the menu are saved in `controls.json` in the save
 directory (`$FB_SAVE`, else `~/.local/share/frostbop/` on Linux,
@@ -127,7 +129,7 @@ records one by playing.
 The room server for online play (`server/`) has its own tests, which run
 it locally with `wrangler dev` (needs Node.js 22+; Wrangler is downloaded
 the first time). The online play tests run the web version (build it
-first, see below) in headless Chrome: two players create and join rooms
+first, see below) in headless Chrome: two players (and three) create and join rooms
 through the game's menu, play, and must see the same game throughout
 (their state hashes are compared every second); also the room before the
 game (settings, ready, start, a player leaving and another joining), links,

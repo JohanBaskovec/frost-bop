@@ -1,5 +1,5 @@
-/* Online play end to end: the web version in headless Chrome, two (or
- * three) pages playing through a local `wrangler dev` of the room server.
+/* Online play end to end: the web version in headless Chrome, two or
+ * three pages playing through a local `wrangler dev` of the room server.
  * The pages run with FB_NET_TRACE, so each logs the hash checks that
  * matched (net.c); the test compares what both logged.
  *   cmake --preset web && cmake --build --preset web     (the game, in build-web/)
@@ -115,7 +115,7 @@ test("the copied link joins the room; the other player leaving is reported", { t
     assert.equal(await guest.eval("location.search.includes('salle=')"), false, "the code is out of the address");
     await play(host, 3, 3000);
     await guest.close();   /* the guest closes the tab */
-    assert.equal((await host.waitForLog(ENDED, 15_000))[1], "the other player left");
+    assert.equal((await host.waitForLog(ENDED, 15_000))[1], "a player left");
     await host.close();
 });
 
@@ -169,4 +169,53 @@ test("the room before the game: settings, ready, start; a guest leaving frees th
     await holdEscape(host);
     await Promise.all([host.waitForLog(OVER, 15_000), guest.waitForLog(OVER, 15_000)]);
     for (const p of [first, guest, host]) await p.close();
+});
+
+test("three players: the host sets the room's size, never below the players there; the game starts once it's full", { timeout: 240_000 }, async t => {
+    const host = await openGame();
+    const code = await createRoom(host);
+    const size = () => host.eval("Module.fbNet.room.size");
+    await host.click(...line(ROOM.SIZE));   /* JOUEURS : 3 */
+    await host.waitFor("Module.fbNet.room.size === 3", 10_000, "a room of three");
+
+    const first = await openGame(`&salle=${code}`);
+    await guestInRoom(first, 2);
+    assert.equal(await first.eval("Module.fbNet.room.size"), 3);
+    await first.click(...line(ROOM.GO));   /* PRET */
+    await host.waitFor("Module.fbNet.players[1] === true", 10_000, "the guest ready");
+    await host.click(...line(ROOM.GO));    /* COMMENCER: greyed, the room isn't full */
+    await sleep(1000);
+    assert.deepEqual([...host.logged(STARTED), ...first.logged(STARTED)], [], "not started");
+
+    const second = await openGame(`&salle=${code}`);
+    await guestInRoom(second, 3);
+    await host.click(...line(ROOM.SIZE));   /* JOUEURS : 4 */
+    await host.waitFor("Module.fbNet.room.size === 4", 10_000, "a room of four");
+    await host.click(...line(ROOM.SIZE));   /* back to 3, not 2: three are there */
+    await host.waitFor("Module.fbNet.room.size === 3", 10_000, "a room of three again");
+    await sleep(500);
+    assert.equal(await size(), 3);
+    assert.equal(await first.eval("Module.fbNet.players[1]"), true, "the first guest is still ready");
+
+    await second.click(...line(ROOM.GO));
+    await host.waitFor("Module.fbNet.players.length === 3 && Module.fbNet.players.every(r => r)", 10_000, "all ready");
+    await host.click(...line(ROOM.GO));
+    const pages = [host, first, second];
+    const started = await Promise.all(pages.map(p => p.waitForLog(STARTED, 15_000)));
+    assert.deepEqual(started.map(m => m[2]), ["1", "2", "3"]);
+    assert.equal(new Set(started.map(m => m[3])).size, 1, "the same input delay");
+
+    await Promise.all(pages.map((p, i) => play(p, 10 + i, 8000)));
+    if (!host.logged(OVER).length) await holdEscape(host);
+    const over = await Promise.all(pages.map(p => p.waitForLog(OVER, 15_000)));
+    assert.equal(new Set(over.map(m => m[1])).size, 1, "all games ended on the same frame");
+    for (const p of pages) {
+        assert.deepEqual(p.logged(ENDED), [], "no error");
+        assert.deepEqual(p.logged(DIFFER), []);
+    }
+    const [hc, ac, bc] = pages.map(checks);
+    assert.ok(hc.size >= 6, `hash checks (${hc.size})`);
+    for (const c of [ac, bc]) for (const [frame, hash] of c) if (hc.has(frame)) assert.equal(hc.get(frame), hash, `frame ${frame}`);
+    t.diagnostic(`input delay ${started[0][3]} frames; game over after frame ${over[0][1]}; ${hc.size} checks`);
+    for (const p of pages) await p.close();
 });

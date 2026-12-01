@@ -21,22 +21,23 @@ EMSCRIPTEN_KEEPALIVE uint8_t *fb_net_buffer(void) { return buffer; }
 EMSCRIPTEN_KEEPALIVE int fb_net_buffer_size(void) { return (int)sizeof buffer; }
 
 /* {"t":"room"}: the code is in the buffer (code_len bytes). */
-EMSCRIPTEN_KEEPALIVE void fb_net_room(int role, int code_len, int level, int difficulty, int settings_n) {
+EMSCRIPTEN_KEEPALIVE void fb_net_room(int role, int code_len, int level, int difficulty, int size, int settings_n) {
     char code[16] = {0};
     if (code_len < 0 || code_len >= (int)sizeof code) code_len = 0;
     memcpy(code, buffer, (size_t)code_len);
-    net_on_room(role, code, level, difficulty, settings_n);
+    net_on_room(role, code, level, difficulty, size, settings_n);
 }
-EMSCRIPTEN_KEEPALIVE void fb_net_settings(int level, int difficulty, int settings_n) {
-    net_on_settings(level, difficulty, settings_n);
+EMSCRIPTEN_KEEPALIVE void fb_net_settings(int level, int difficulty, int size, int settings_n) {
+    net_on_settings(level, difficulty, size, settings_n);
 }
-EMSCRIPTEN_KEEPALIVE void fb_net_players(int players, int ready) { net_on_players(players, (unsigned)ready); }
-EMSCRIPTEN_KEEPALIVE void fb_net_start(uint32_t seed, int delay) { net_on_start(seed, delay); }
+EMSCRIPTEN_KEEPALIVE void fb_net_players(int players, int ready, int you) { net_on_players(players, (unsigned)ready, you); }
+EMSCRIPTEN_KEEPALIVE void fb_net_start(uint32_t seed, int delay, int players, int you) { net_on_start(seed, delay, players, you); }
 EMSCRIPTEN_KEEPALIVE void fb_net_data(int n) {
     if (n > 0 && n <= (int)sizeof buffer) net_on_data(buffer, n);
 }
 EMSCRIPTEN_KEEPALIVE void fb_net_closed(int why) { net_on_closed(why); }
-EMSCRIPTEN_KEEPALIVE void fb_net_away(int away) { net_on_away(away != 0); }
+EMSCRIPTEN_KEEPALIVE void fb_net_left(int player) { net_on_left(player); }
+EMSCRIPTEN_KEEPALIVE void fb_net_away(int player, int away) { net_on_away(player, away != 0); }
 
 EM_JS(int, js_net_available, (void), { return Module.fbNet ? Module.fbNet.available() : 0; });
 EM_JS(void, js_net_connect, (const char *path), {

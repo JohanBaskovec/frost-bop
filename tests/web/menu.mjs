@@ -4,8 +4,9 @@
 
 /* The middle of line n: 28 pixels apart, from y = 132. */
 export const line = n => [320, 146 + 28 * n];
-/* The room's lines: the host's password, difficulty, link and COMMENCER; the guest's PRET is where COMMENCER is. */
-export const ROOM = { PASSWORD: 1, DIFFICULTY: 3, LINK: 6, GO: 7, BACK: 8 };
+/* The room's lines: the host's password, difficulty, number of players (JOUEURS), link and COMMENCER; the
+ * guests' PRET is where COMMENCER is. */
+export const ROOM = { PASSWORD: 1, DIFFICULTY: 3, SIZE: 4, LINK: 9, GO: 10, BACK: 11 };
 
 import { sleep } from "./browser.mjs";
 
@@ -36,8 +37,8 @@ export async function joinByCode(page, code) {
 /* The guest in the room, its items on screen: the game shows them a frame
  * after its page has the room (on a slow machine, a while; till then, only
  * RETOUR). */
-export async function guestInRoom(guest) {
-    await guest.waitFor("Module.fbNet.room?.role === 'guest' && Module.fbNet.players.length === 2", 15_000, "the guest in the room");
+export async function guestInRoom(guest, players = 2) {
+    await guest.waitFor(`Module.fbNet.room?.role === 'guest' && Module.fbNet.players.length === ${players}`, 15_000, "the guest in the room");
     await sleep(500);
 }
 
@@ -48,10 +49,12 @@ export async function holdKey(page, key) {
     await page.key(key, "up");
 }
 
-/* Once the guest's in the room: they say they're ready (PRET), the host starts (COMMENCER). */
-export async function readyAndStart(host, guest) {
-    await guestInRoom(guest);
-    await guest.click(...line(ROOM.GO));
-    await host.waitFor("Module.fbNet.players[1] === true", 10_000, "the guest ready");
+/* Once the guests are in the room: they say they're ready (PRET), the host starts (COMMENCER). */
+export async function readyAndStart(host, ...guests) {
+    for (const guest of guests) {
+        await guestInRoom(guest, guests.length + 1);
+        await guest.click(...line(ROOM.GO));
+    }
+    await host.waitFor(`Module.fbNet.players.length === ${guests.length + 1} && Module.fbNet.players.every(r => r)`, 10_000, "the guests ready");
     await host.click(...line(ROOM.GO));
 }

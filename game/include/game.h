@@ -427,40 +427,41 @@ void draw_hud(int num_players, int level);
 void hats_load(void);   /* players 3 and 4's hats, from g_hat_sheet's (once it's loaded) */
 void hats_free(void);
 
-/* net.c: online play, the two players' games in lockstep */
+/* net.c: online play, the players' games (2 to 4) in lockstep */
 enum {
     NET_OFF,          /* not online */
     NET_CONNECTING,   /* to the room */
-    NET_WAITING,      /* in the room (net_code()): waiting for the other player, or the start */
+    NET_WAITING,      /* in the room (net_code()): waiting for the other players, or the start */
     NET_READY,        /* started: the online game can begin (net_game_begin) */
     NET_PLAYING,      /* in the online game */
     NET_ENDED,        /* over before its time: net_end_reason() says why */
 };
 enum {
     NET_END_NONE, NET_END_UNAVAILABLE /* no online play here */, NET_END_NOT_FOUND /* no such room */,
-    NET_END_FULL /* the room has two players */, NET_END_LEFT /* the other player left */,
-    NET_END_LOST /* the connection was lost */, NET_END_DESYNC /* the two games differ */,
+    NET_END_FULL /* the room has all its players, or has started */, NET_END_LEFT /* a player left */,
+    NET_END_LOST /* the connection was lost */, NET_END_DESYNC /* the games differ */,
     NET_END_PROTOCOL /* a message that makes no sense */,
-    NET_END_VERSION /* the other player has another version of the game */,
+    NET_END_VERSION /* the host has another version of the game */,
 };
 enum { NET_BATCH = 2, NET_HASH_PERIOD = 60 };
 int net_state(void);
 int net_end_reason(void);
 const char *net_code(void);   /* the room's code (NET_WAITING on) */
-int net_role(void);           /* 0: created the room (player 1); 1: joined it (player 2) */
+int net_role(void);           /* this player's number: 0 created the room (player 1); 1 .. 3 joined it */
 int net_level(void), net_difficulty(void), net_delay(void);
-enum { NET_PLAYERS = 2 };     /* the most in a room */
+int net_size(void);           /* the players the room's game needs, 2 .. NET_PLAYERS (the host sets it) */
+enum { NET_PLAYERS = MAX_PLAYERS };   /* the most in a room */
 /* In the room, before the game (NET_WAITING): the players there, whether
  * each is ready (player 0, the host, always is), and whether the host can
- * start (everyone's ready). */
+ * start (the room's full, and everyone's ready). */
 int net_players(void);
 bool net_ready(int player);
 bool net_can_start(void);
-void net_set_settings(int level, int difficulty);   /* the host: the room's new settings */
+void net_set_settings(int level, int difficulty, int size);   /* the host: the room's new settings (size: not below net_players) */
 void net_set_ready(bool ready);                     /* a guest: ready to play with the room's settings */
 void net_start(void);                               /* the host: start (if net_can_start) */
 bool net_playing(void);
-bool net_waiting(void);       /* playing, but waiting for the other player's input */
+bool net_waiting(void);       /* playing, but waiting for another player's input */
 void net_create(int level, int difficulty);   /* a new room */
 void net_join(const char *code);
 void net_leave(void);                          /* back to NET_OFF */
@@ -471,16 +472,17 @@ void net_game_begin(void);
 void net_game_end(void);
 bool net_frame_begin(void);
 void net_frame_end(void);
-uint8_t net_input(int player);   /* player 0 or 1's input for this frame */
-uint64_t net_level_seed(void);   /* the random seed for the next level, the same on both sides */
-/* From the platform layer, between frames: */
-void net_on_room(int role, const char *code, int level, int difficulty, int settings_n);
-void net_on_settings(int level, int difficulty, int settings_n);
-void net_on_players(int players, unsigned ready);   /* ready: bit i for player i */
-void net_on_start(uint32_t seed, int delay);
-void net_on_data(const uint8_t *data, int n);
+uint8_t net_input(int player);   /* that player's input for this frame */
+uint64_t net_level_seed(void);   /* the random seed for the next level, the same for all */
+/* From the platform layer, between frames (server/room.js's messages): */
+void net_on_room(int role, const char *code, int level, int difficulty, int size, int settings_n);   /* role: 0 host, 1 guest */
+void net_on_settings(int level, int difficulty, int size, int settings_n);
+void net_on_players(int players, unsigned ready, int you);   /* ready: bit i for player i; you: this one */
+void net_on_start(uint32_t seed, int delay, int players, int you);
+void net_on_data(const uint8_t *data, int n);  /* the sender's number, then their message */
 void net_on_closed(int why);                   /* NET_END_* */
-void net_on_away(bool away);                   /* the other player switched away from the game, or came back */
+void net_on_left(int player);                  /* a player left the game */
+void net_on_away(int player, bool away);       /* a player switched away from the game, or came back */
 
 /* game.c: a hash of everything that decides how the game goes on (not
  * what's only drawn), to check that two online games are the same */

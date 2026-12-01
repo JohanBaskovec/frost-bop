@@ -206,8 +206,8 @@ void online_only_this_devices_player_vibrates(void) {
     stub_net_reset();
     net_leave();
     net_join("ABCDE");           /* the guest: player 2 */
-    net_on_room(1, "ABCDE", 0, 1, 0);
-    net_on_start(1, 3);
+    net_on_room(1, "ABCDE", 0, 1, 2, 0);
+    net_on_start(1, 3, 2, 1);
     net_game_begin();
     player_update(hit_player(0), 0, 0);   /* the host's player, on the other phone */
     CHECK_INT(stub_vibrations, 0);
@@ -238,8 +238,8 @@ void the_fire_button_shows_the_laser_while_the_player_has_it(void) {
     CHECK_INT(stub_fire_button, FIRE_HARPOON);
 
     net_join("ABCDE");                            /* online, as the guest: player 2's */
-    net_on_room(1, "ABCDE", 0, 1, 0);
-    net_on_start(1, 3);
+    net_on_room(1, "ABCDE", 0, 1, 2, 0);
+    net_on_start(1, 3, 2, 1);
     net_game_begin();
     g_world.players[0].laser = 1;
     g_world.players[1].laser = 0;

@@ -154,6 +154,11 @@ void net_long_waits_are_shown(void);
 void net_waiting_too_long_means_the_connection_is_lost(void);
 void net_the_other_player_away_gets_longer_to_come_back(void);
 void net_level_seeds_are_the_rooms_seed_and_a_count(void);
+void net_the_rooms_size_is_the_hosts_and_the_start_waits_for_it(void);
+void net_a_guest_is_told_their_number(void);
+void net_three_players_each_frame_waits_for_everyones_input(void);
+void net_three_players_hashes_are_checked_once_all_are_in(void);
+void net_three_players_one_leaving_after_their_game_ended_is_normal(void);
 void getting_hit_vibrates_the_phone(void);
 void online_only_this_devices_player_vibrates(void);
 void the_fire_button_shows_the_laser_while_the_player_has_it(void);
@@ -314,6 +319,11 @@ void the_fire_button_shows_the_laser_while_the_player_has_it(void);
     T(net_waiting_too_long_means_the_connection_is_lost) \
     T(net_the_other_player_away_gets_longer_to_come_back) \
     T(net_level_seeds_are_the_rooms_seed_and_a_count) \
+    T(net_the_rooms_size_is_the_hosts_and_the_start_waits_for_it) \
+    T(net_a_guest_is_told_their_number) \
+    T(net_three_players_each_frame_waits_for_everyones_input) \
+    T(net_three_players_hashes_are_checked_once_all_are_in) \
+    T(net_three_players_one_leaving_after_their_game_ended_is_normal) \
     T(getting_hit_vibrates_the_phone) \
     T(online_only_this_devices_player_vibrates) \
     T(the_fire_button_shows_the_laser_while_the_player_has_it) \
