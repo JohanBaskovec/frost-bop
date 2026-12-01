@@ -32,6 +32,7 @@ static const char *const difficulty_names[4] = {
 };
 #define CHEAT_PASSWORD "BONBON ROSE"
 enum { BIG_PLAIN = 1, BIG_HIGHLIGHT = 43, CURSOR_FRAME = 0 };   /* menu font frames: glyph + BIG_* */
+enum { CURSOR_DX = 6, CURSOR_DY = 18 };   /* where the cursor's frame is drawn, from the mouse */
 enum {
     MAX_LINES = 9,
     LINES_TOP = 284, LINE_SPACING = 24,   /* line n is from LINES_TOP + n * LINE_SPACING (the mouse's over it) */
@@ -181,13 +182,12 @@ static void page_draw(const Page *p) {
     text_entry(p->typing);
     for (int row = LINES_ROW; row < DIRTY_H; row++)
         for (int col = 0; col < DIRTY_W; col++) dirty_mark(col, row, 2);
-    int cx = g_ui.mouse_x / 16, cy = g_ui.mouse_y / 16;
-    for (int dx = 0; dx < 3; dx++)
-        for (int dy = 0; dy < 3; dy++) dirty_mark(cx + dx, cy + dy, 3);
+    /* the cursor's whole picture (40 x 30, from above and left of the mouse), for this frame and the next two */
+    sprite_mark_dirty(g_big_font, CURSOR_FRAME, g_ui.mouse_x + CURSOR_DX, g_ui.mouse_y + CURSOR_DY, 3);
     redraw_dirty();
     for (int i = 0; i < MAX_LINES; i++)
         if (p->lines[i].kind != LINE_EMPTY) line_draw(p, i);
-    sprite_draw(g_big_font, CURSOR_FRAME, g_ui.mouse_x + 6, g_ui.mouse_y + 18, 0, SCREEN_W, true);
+    sprite_draw(g_big_font, CURSOR_FRAME, g_ui.mouse_x + CURSOR_DX, g_ui.mouse_y + CURSOR_DY, 0, SCREEN_W, true);
     gfx_flip();
 }
 

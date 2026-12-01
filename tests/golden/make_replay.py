@@ -51,6 +51,13 @@ class Replay:
         self.at(self.f + 5, (EV_MOUSE_BUTTON, 1, 0, c))
         self.f += then
 
+    def sweep(self):
+        """The mouse zigzagging over the logo (it must leave no trail)."""
+        for i in range(120):
+            x, y = 60 + i * 4, 40 + (i % 40) * 5
+            self.at(self.f, (EV_MOUSE_MOVE, 0, 0, x | y << 16))
+            self.f += 1
+
     def mouse_away(self):
         self.at(self.f, (EV_MOUSE_MOVE, 0, 0, 5 | 5 << 16))
         self.f += 10
@@ -136,10 +143,11 @@ def all_levels():
 
 
 def menu_and_passwords():
-    """The menu: sound and music off and on, back; one player: a wrong
-    password, then a right one (level 15); play, Escape to the menu, Escape
-    back to the main screen, Escape to quit."""
+    """The menu: the mouse over the logo; sound and music off and on, back;
+    one player: a wrong password, then a right one (level 15); play, Escape
+    to the menu, Escape back to the main screen, Escape to quit."""
     r = Replay(4)
+    r.sweep()
     r.click(OPTIONS)
     for item in (SOUND, SOUND, MUSIC, MUSIC):
         r.click(item)
