@@ -86,6 +86,13 @@ void sprite_draw_shaded(const SpriteSheet *sheet, int frame, int x, int y, int o
     surface_blit_shaded(g_back, b.x, b.y, sheet->surface, b.left, b.top, b.right, b.bottom, opacity, wipe);
 }
 
+void sprite_draw_scaled(const SpriteSheet *sheet, int frame, int x, int y, double dx, double dy, double scale, int opacity) {
+    if (frame < 0 || frame >= sheet->frames || !sheet->surface) return;
+    SpriteBox b = sprite_box(sheet, frame, x, y);
+    surface_blit_scaled(g_back, b.x + (b.right - b.left) / 2.0 + dx, b.y + (b.bottom - b.top) / 2.0 + dy, sheet->surface, b.left,
+                        b.top, b.right, b.bottom, scale, opacity);
+}
+
 /* Draw a string in the game font (12 pixels per character),
  * marking the cells under it dirty for 3 frames. Only '!'..'Z' have glyphs. */
 void text_draw(const char *s, int x, int y, int flags) {

@@ -243,6 +243,9 @@ extern SpriteSheet *g_hat_sheet;       /* hat.png: player 2's hat, HUD heads */
 extern SpriteSheet *g_font;            /* gamefont.png */
 extern SpriteSheet *g_big_font;        /* menufont.png */
 extern SpriteSheet *g_explode;         /* explode.png: where balls split, per size a burst and a ring */
+extern SpriteSheet *g_logo_parts;      /* logo_parts.png: the splash screen's logo in parts (menu.c, tools/logo_parts.py): */
+enum { LOGO_PUFFS = 14, LOGO_BALLS = 11,   /* the puffs' outlines, the puffs, the balls, the title */
+       LOGO_FRAMES = 2 * LOGO_PUFFS + LOGO_BALLS + 1 };
 extern SpriteSheet *g_bonus_hud;       /* bonus_hud.png: the bonuses' badges (BONUS_SHIELD..BONUS_SPLIT) and names (6 + that) */
 extern const int16_t *g_font_frames, *g_big_glyphs;
 #define FONT_FRAME(ch) g_font_frames[ch]   /* -1: no glyph */
@@ -363,6 +366,8 @@ void sprite_draw_clipped(const SpriteSheet *sheet, int frame, int x, int y, int 
                          int clip_bottom, bool transparent);
 /* A frame `opacity` (0..255), darker clockwise from 12 o'clock `wipe` (0..1) of the way round (surface_blit_shaded). */
 void sprite_draw_shaded(const SpriteSheet *sheet, int frame, int x, int y, int opacity, double wipe);
+/* A frame `scale` times the size round its middle, which is moved by (dx, dy) from where it is at (x, y); `opacity` 0..255. */
+void sprite_draw_scaled(const SpriteSheet *sheet, int frame, int x, int y, double dx, double dy, double scale, int opacity);
 void text_draw(const char *s, int x, int y, int flags);
 /* Mark the cells a frame drawn at (x, y) covers dirty for `frames` frames. */
 void sprite_mark_dirty(const SpriteSheet *sheet, int frame, int x, int y, int frames);

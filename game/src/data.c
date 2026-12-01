@@ -27,10 +27,10 @@ TileSet g_tileset;
 Level *g_levels;
 const char *g_passwords[10];
 const int16_t *g_ball_frames, *g_bonus_frames;
-SpriteSheet *g_players_sheet, *g_bobbles, *g_freeze_sheet, *g_hat_sheet, *g_font, *g_big_font, *g_explode, *g_bonus_hud;
+SpriteSheet *g_players_sheet, *g_bobbles, *g_freeze_sheet, *g_hat_sheet, *g_font, *g_big_font, *g_explode, *g_bonus_hud, *g_logo_parts;
 const int16_t *g_font_frames, *g_big_glyphs;
 
-static SpriteSheet sheets[8];
+static SpriteSheet sheets[9];
 
 /* -------------------------------------------------------- the JSON files */
 static const char *json_file;   /* for messages */
@@ -218,6 +218,7 @@ static bool sprites_json(const Json *j) {
     g_big_font = sheet_json(5, all, "menu_font");
     g_explode = sheet_json(6, all, "explode");
     g_bonus_hud = sheet_json(7, all, "bonus_hud");
+    g_logo_parts = sheet_json(8, all, "logo_parts");
     if (json_failed) return false;
     g_ball_frames = frame_grid(j, "ball_frames", 4, 5, g_bobbles);
     g_bonus_frames = frame_grid(j, "bonus_frames", 14, 7, g_bobbles);

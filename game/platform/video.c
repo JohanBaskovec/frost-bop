@@ -124,6 +124,51 @@ void surface_blit_shaded(Surface *d, int x, int y, const Surface *s, int l, int 
     modified(d);
 }
 
+/* A keyed blit, `scale` times the size, its middle at (cx, cy), `opacity`
+ * 0..255: each pixel from the four source pixels nearest (weighed by how
+ * opaque they are). At scale 1, with the rectangle's corner on a whole
+ * pixel, it's the same as surface_blit. */
+void surface_blit_scaled(Surface *d, double cx, double cy, const Surface *s, int l, int t, int r, int b, double scale,
+                         int opacity) {
+    if (scale < 0.01 || opacity <= 0) return;
+    if (opacity > 255) opacity = 255;
+    int w = r - l, h = b - t;
+    double hw = w * scale / 2, hh = h * scale / 2;
+    int x0 = (int)floor(cx - hw), x1 = (int)ceil(cx + hw), y0 = (int)floor(cy - hh), y1 = (int)ceil(cy + hh);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > d->w) x1 = d->w;
+    if (y1 > d->h) y1 = d->h;
+    for (int y = y0; y < y1; y++) {
+        double v = (y + 0.5 - cy) / scale + h / 2.0 - 0.5;
+        int iv = (int)floor(v);
+        double fv = v - iv;
+        uint32_t *dst = d->pixels + (size_t)y * d->pitch;
+        for (int x = x0; x < x1; x++) {
+            double u = (x + 0.5 - cx) / scale + w / 2.0 - 0.5;
+            int iu = (int)floor(u);
+            double fu = u - iu, sum[3] = {0, 0, 0}, opaque = 0;
+            for (int k = 0; k < 4; k++) {
+                int sx = iu + (k & 1), sy = iv + (k >> 1);
+                if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
+                double weight = ((k & 1) ? fu : 1 - fu) * ((k >> 1) ? fv : 1 - fv);
+                if (weight <= 0) continue;
+                uint32_t px = s->pixels[(size_t)(t + sy) * s->pitch + l + sx];
+                double o = (255 - (px >> 24)) * weight;
+                for (int c = 0; c < 3; c++) sum[c] += (px >> (c * 8) & 0xff) * o;
+                opaque += o;
+            }
+            if (opaque <= 0) continue;
+            uint32_t colour = 0;
+            for (int c = 0; c < 3; c++) colour |= (uint32_t)(sum[c] / opaque + 0.5) << (c * 8);
+            uint32_t alpha = (uint32_t)(opaque * opacity / 255 + 0.5);
+            if (alpha >= 255) dst[x] = colour;
+            else if (alpha) dst[x] = blend(dst[x], colour | (255 - alpha) << 24);
+        }
+    }
+    modified(d);
+}
+
 /* ------------------------------------------------------------------ screen */
 void video_present_if_dirty(void) {
     if (!dirty || !g_front || !frame_should_present()) return;

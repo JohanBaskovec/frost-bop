@@ -27,7 +27,7 @@ Player 3: I J K L, H to fire. Player 4: the keypad's 8 4 5 6, 0 to fire.
 Gamepads 1 to 4 control players 1 to 4. Alt+Enter toggles fullscreen.
 Escape leaves a game.
 
-The game opens on its logo for two seconds (from black and back), then the menu: UN JOUEUR, MULTIJOUEUR (LOCAL: 2 to 4 players on this computer,
+The game opens on its logo for two and a half seconds (from black and back: its cloud puffs out, the title pops up and the balls fly out of the cloud), then the menu: UN JOUEUR, MULTIJOUEUR (LOCAL: 2 to 4 players on this computer,
 JOUEURS says how many; or EN LIGNE, 2 to 4 players), OPTIONS (sounds, music,
 and CONFIGURATION DES TOUCHES: each player's left, up, down, right and fire
 keys; pick one, then press its new key, or Escape to keep it) and QUITTER.
@@ -204,9 +204,9 @@ secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 |---|---|
 | `game/` | the game: `src/` (logic, drawing, menus, data loading, key bindings), `platform/` (video, sound, entry point on SDL3), `include/` |
 | `host/` | frame scheduler, virtual clock, SDL window and input, audio mixer, files; `third_party/stb_vorbis.c` (Ogg) |
-| `data/` | the game data: `*.png` pictures (the menu's: `menu_bg.png`, the background, and `logo.png`, drawn on it big on the splash screen, half the size on the menu), `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `bonus_hud.png` (the bonuses' badges and names, from `tools/bonus_icons.py`), `sound_n.ogg` (9 and 10: the menu's, from `tools/menu_sounds.py`) |
+| `data/` | the game data: `*.png` pictures (the menu's: `menu_bg.png`, the background, `logo_parts.png`, the logo in parts for the splash screen's animation, and `logo.png`, all of them in place, half the size on the menu: both from `tools/logo_parts.py`), `lNN.json` level maps, `tiles.json` (the tile set), `levels.json`, `sprites.json`, `bonus_hud.png` (the bonuses' badges and names, from `tools/bonus_icons.py`), `sound_n.ogg` (9 and 10: the menu's, from `tools/menu_sounds.py`) |
 | `data/music/` | the music: `menu.ogg` (menu), `game.ogg` (playing); `.wav` works too. Each loops |
 | `web/` | the browser page (`shell.html`), `web_data.py`, which packs `data/` for it, the app's service worker (`sw.js`), manifest and icons (`icons/`, from `data/logo.png`), `stage.mjs` (the site's files) and `deploy.sh` (Cloudflare) |
-| `tools/` | `menu_sounds.py`: makes the menu's sounds (`data/sound_9.ogg`, `sound_10.ogg`) from scratch; `bonus_icons.py`: draws `data/bonus_hud.png` (needs Pillow) |
+| `tools/` | `menu_sounds.py`: makes the menu's sounds (`data/sound_9.ogg`, `sound_10.ogg`) from scratch; `bonus_icons.py`: draws `data/bonus_hud.png` (needs Pillow); `logo_parts.py`: draws the logo's cloud and balls, cuts its title out of `logo_src.png` (the original logo), and makes `data/logo_parts.png`, its frames in `sprites.json`, and `data/logo.png` (needs Pillow, numpy and scipy) |
 | `server/` | the Cloudflare Worker for online play: `worker.js` (routes), `room.js` (a room, one Durable Object each, and its messages), `protocol.js`, `test/` |
 | `tests/` | the unit tests (`test_*.c`, list in `tests.h`); `web/`: the web version's tests in headless Chrome (`online`, `touch`, `app`; `browser.mjs` drives it, `menu.mjs` works the game's menu, `wrangler.mjs` runs the room server) |

@@ -36,6 +36,9 @@ void surface_fill(Surface *d, int l, int t, int r, int b, uint32_t rgb);
 void surface_blit(Surface *d, int x, int y, const Surface *s, int l, int t, int r, int b, bool keyed);
 /* The same keyed, `opacity` 0..255, and darker clockwise from 12 o'clock
  * round the rectangle's middle, `wipe` (0..1) of the way round. */
+/* The same keyed, `scale` times the size, the rectangle's middle at (cx, cy), `opacity` 0..255 (smooth). */
+void surface_blit_scaled(Surface *d, double cx, double cy, const Surface *s, int l, int t, int r, int b, double scale,
+                         int opacity);
 void surface_blit_shaded(Surface *d, int x, int y, const Surface *s, int l, int t, int r, int b, int opacity, double wipe);
 /* Show the back buffer (swap with the front). That ends the frame: at most
  * once per frame, and game_frame() returns right after it. */

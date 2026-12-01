@@ -18,8 +18,8 @@
  *                 (net.c, server/room.js)
  * Each screen is a list of lines (Page), built afresh each frame from the
  * state, which both the drawing and the input go by. They're under a small
- * logo; the big one is on the splash screen, shown for two seconds when the
- * game starts.
+ * logo; the big one is on the splash screen when the game starts: its cloud
+ * puffs out, the title pops up and the balls fly out of the cloud.
  * Sounds: moving to an item (by the mouse or the keys), picking one, and
  * quitting. */
 #include <math.h>
@@ -33,7 +33,8 @@
 
 Session g_session = {.num_players = 1, .local_players = 2, .difficulty = 1 /* normal */, .sound_on = 1, .music_on = 1};
 
-static Surface *splash_bg;          /* the splash screen: menu_bg.png, and logo.png in the middle */
+static Surface *splash_bg;          /* the splash screen: menu_bg.png, with the logo's parts (g_logo_parts) on it */
+static int splash_x, splash_y;      /* where the logo's top left is on it (logo.png's place, in the middle) */
 static Surface *menu_bg;            /* the menu's: menu_bg.png, and logo.png half the size at the top */
 /* sound_<id>.ogg: SND_MENU_* are their slots */
 static const int16_t menu_sounds[] = {4, 9, 10, 0};
@@ -50,7 +51,7 @@ enum {
     LINES_ROW = (LINES_TOP - 16) / 16,    /* the lines (and their bob) are drawn from this row of 16-pixel cells down */
     SMALL_LOGO_TOP = 12,                  /* the small logo's top */
     BASELINE = 20,                        /* a line's text, below its top */
-    SPLASH_FRAMES = 120,                  /* the splash screen: 2 s (FB_SPLASH=frames changes it, for tests)... */
+    SPLASH_FRAMES = 150,                  /* the splash screen: 2.5 s (FB_SPLASH=frames changes it, for tests)... */
     SPLASH_FADE_IN = 20, SPLASH_FADE_OUT = 30,   /* ...from black, and to black at the end */
     MENU_FADE_IN = 15,                    /* then the menu, from black */
     QUIT_FRAMES = 24,                     /* quitting waits for its sound (sound_4: 0.36 s) */
@@ -814,6 +815,62 @@ static void move_sound(void) {
     menu.heard_typing = menu.typing;
 }
 
+/* The splash screen's logo, `f` frames in: the puffs of its cloud swell out
+ * one after the other, from the middle; the title pops up; then the balls
+ * fly out of the cloud, one by one, each with a trail behind it. */
+enum {
+    PUFF_START = 4, PUFF_EVERY = 2, PUFF_FRAMES = 18,
+    TITLE_START = 32, TITLE_FRAMES = 16,
+    BALL_START = 40, BALL_EVERY = 4, BALL_FRAMES = 24,
+    TRAIL = 24,   /* the trail: copies of the ball where it was, fainter and smaller further back... */
+};
+#define TRAIL_STEP 0.3   /* ...this many frames apart */
+
+/* 0 before `start`, then up to 1 over `frames` frames. */
+static double ramp(double f, int start, int frames) {
+    double t = (f - start) / frames;
+    return t < 0 ? 0 : t > 1 ? 1 : t;
+}
+
+/* 0 to 1, past 1 a little (by `over`) on the way. */
+static double overshoot(double t, double over) {
+    double u = t - 1;
+    return 1 + (over + 1) * u * u * u + over * u * u;
+}
+
+/* Where frame `frame` of the logo's parts has its middle, in the logo. */
+static void part_middle(int frame, double *x, double *y) {
+    *x = g_logo_parts->offsets[frame][0] + g_logo_parts->sizes[frame][0] / 2.0;
+    *y = g_logo_parts->offsets[frame][1] + g_logo_parts->sizes[frame][1] / 2.0;
+}
+
+static void splash_logo(int f) {
+    const SpriteSheet *s = g_logo_parts;
+    if (!s->surface || s->frames != LOGO_FRAMES) return;
+    for (int pass = 0; pass < 2; pass++)   /* all the outlines, then all the puffs: one outline round the cloud */
+        for (int i = 0; i < LOGO_PUFFS; i++) {
+            double t = ramp(f, PUFF_START + i * PUFF_EVERY, PUFF_FRAMES);
+            if (t > 0) sprite_draw_scaled(s, pass * LOGO_PUFFS + i, splash_x, splash_y, 0, 0, overshoot(t, 1.7), 255);
+        }
+    double cx, cy;   /* the cloud's middle: the balls come out from near it */
+    part_middle(LOGO_PUFFS, &cx, &cy);
+    for (int j = 0; j < LOGO_BALLS; j++) {
+        int frame = 2 * LOGO_PUFFS + j, start = BALL_START + j * BALL_EVERY;
+        double x, y;
+        part_middle(frame, &x, &y);
+        for (int k = TRAIL; k >= 0; k--) {   /* the trail, from its end; then the ball (k = 0) */
+            double t = ramp(f - k * TRAIL_STEP, start, BALL_FRAMES);
+            if (t <= 0 || (k && t >= 1)) continue;
+            double e = 1 - (1 - t) * (1 - t) * (1 - t);   /* fast, then slower */
+            double dx = (cx - x) * 0.75 * (1 - e), dy = (cy - y) * 0.75 * (1 - e) - sin(M_PI * e) * 12;
+            double scale = (0.15 + 0.85 * overshoot(t, 1.2)) * (1 - 0.5 * k / TRAIL), fade = 1 - (double)k / (TRAIL + 1);
+            sprite_draw_scaled(s, frame, splash_x, splash_y, dx, dy, scale, k ? (int)(150 * fade * fade) : 255);
+        }
+    }
+    double t = ramp(f, TITLE_START, TITLE_FRAMES);
+    if (t > 0) sprite_draw_scaled(s, LOGO_FRAMES - 1, splash_x, splash_y, 0, 0, 0.5 + 0.5 * overshoot(t, 1.7), (int)(255 * (t < 0.3 ? t / 0.3 : 1)));
+}
+
 /* The splash screen: the big logo, from black and back to black; then the
  * menu comes from black. Typed text and clicks meanwhile don't count. */
 static Step splash(void) {
@@ -833,12 +890,14 @@ static Step splash(void) {
         menu.drawn = false;
         menu.fade_in = MENU_FADE_IN;
         splash_bg = surface_release(splash_bg);
+        g_logo_parts->surface = surface_release(g_logo_parts->surface);
         return STEP_DONE;
     }
     int f = menu.splash_frames++, left = length - f;   /* (this frame and those after) */
     int light = f < SPLASH_FADE_IN ? 256 * (f + 1) / (SPLASH_FADE_IN + 1) : 256;
     if (left <= SPLASH_FADE_OUT) light = light * (left - 1) / SPLASH_FADE_OUT;
     gfx_blit(splash_bg, 0, 0, SCREEN_W, SCREEN_H, 0, 0, false);
+    splash_logo(f);
     fade(light);
     gfx_flip();
     return STEP_WAIT;
@@ -857,7 +916,13 @@ Step menu_step(void) {
             Surface *bg;
             if (screen_picture_load(&menu.load, "menu_bg.png", &bg) == STEP_WAIT) return STEP_WAIT;
             Surface *logo = picture_load("logo.png"), *small = half_size(logo);
-            if (!menu.splashed) splash_bg = with_logo(bg, logo, (SCREEN_W - logo->w) / 2, (SCREEN_H - logo->h) / 2);
+            if (!menu.splashed) {
+                splash_x = (SCREEN_W - logo->w) / 2;
+                splash_y = (SCREEN_H - logo->h) / 2;
+                splash_bg = surface_create(SCREEN_W, SCREEN_H);
+                surface_blit(splash_bg, 0, 0, bg, 0, 0, bg->w, bg->h, false);
+                g_logo_parts->surface = picture_load(g_logo_parts->name);
+            }
             menu_bg = with_logo(bg, small, (SCREEN_W - small->w) / 2, SMALL_LOGO_TOP);
             surface_free(small);
             surface_free(logo);
@@ -900,6 +965,7 @@ Step menu_step(void) {
             music_stop();
             g_big_font->surface = surface_release(g_big_font->surface);
             splash_bg = surface_release(splash_bg);
+            g_logo_parts->surface = surface_release(g_logo_parts->surface);
             menu_bg = surface_release(menu_bg);
             sound_free_all();
             menu.phase = START;
