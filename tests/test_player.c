@@ -9,7 +9,7 @@ static Player *setup(int bonus_type) {
     stubs_reset();
     g_session.difficulty = 1;
     Player *pl = &g_world.players[0];
-    *pl = (Player){.x = 320, .y = 440, .max_shots = 1};
+    *pl = (Player){.x = 320, .y = 440};
     g_world.bonuses[3] = (Bonus){.type = bonus_type, .x = 320, .y = 440, .timer = BONUS_FRAMES};
     return pl;
 }
@@ -31,28 +31,39 @@ void bonus_is_collected_under_the_feet_only(void) {
 void weapon_bonuses_last_less_on_harder_levels(void) {
     Player *pl = setup(BONUS_GRAPPLE);
     player_collect(pl);
-    CHECK_INT(pl->shot_kind, SHOT_GRAPPLE);
-    CHECK_INT(pl->bonus_timer, (48 - 1) * 60);
+    CHECK_INT(pl->grapple, (48 - 1) * 60);
     pl = setup(BONUS_DOUBLE_SHOT);
     g_session.difficulty = 3;
     player_collect(pl);
-    CHECK_INT(pl->max_shots, 2);
-    CHECK_INT(pl->bonus_timer, (33 - 3) * 60);
+    CHECK_INT(pl->double_shot, (33 - 3) * 60);
     pl = setup(BONUS_LASER);
     player_collect(pl);
-    CHECK_INT(pl->laser, 1);
-    CHECK_INT(pl->max_shots, 6);
-    CHECK_INT(pl->bonus_timer, (18 - 1) * 60);
+    CHECK_INT(pl->laser, (18 - 1) * 60);
 }
 
-void laser_ignores_other_weapon_bonuses(void) {
+/* Each weapon has its own time: another one doesn't change it, the same one
+ * starts it again, and each runs out on its own. */
+void weapon_bonuses_add_up_and_run_out_one_by_one(void) {
     Player *pl = setup(BONUS_GRAPPLE);
-    pl->laser = 1;
-    pl->max_shots = 6;
     player_collect(pl);
-    CHECK_INT(g_world.bonuses[3].type, -1);   /* used up all the same */
-    CHECK_INT(pl->shot_kind, SHOT_HARPOON);
-    CHECK_INT(pl->max_shots, 6);
+    for (int i = 0; i < 600; i++) player_weapons_tick(pl);
+    g_world.bonuses[3] = (Bonus){.type = BONUS_LASER, .x = 320, .y = 440, .timer = BONUS_FRAMES};
+    player_collect(pl);
+    g_world.bonuses[3] = (Bonus){.type = BONUS_DOUBLE_SHOT, .x = 320, .y = 440, .timer = BONUS_FRAMES};
+    player_collect(pl);
+    CHECK_INT(pl->grapple, 47 * 60 - 600);
+    CHECK_INT(pl->laser, 17 * 60);
+    CHECK_INT(pl->double_shot, 32 * 60);
+    g_world.bonuses[3] = (Bonus){.type = BONUS_GRAPPLE, .x = 320, .y = 440, .timer = BONUS_FRAMES};
+    player_collect(pl);
+    CHECK_INT(pl->grapple, 47 * 60);   /* full again */
+    for (int i = 0; i < 17 * 60; i++) player_weapons_tick(pl);
+    CHECK_INT(pl->laser, 0);           /* the laser is over, the others go on */
+    CHECK_INT(pl->double_shot, 15 * 60);
+    CHECK_INT(pl->grapple, 30 * 60);
+    for (int i = 0; i < 15 * 60; i++) player_weapons_tick(pl);
+    CHECK_INT(pl->double_shot, 0);
+    CHECK_INT(pl->grapple, 15 * 60);
 }
 
 void freeze_bonus_freezes_every_ball(void) {
@@ -136,8 +147,7 @@ void forgetting_a_shot_not_on_the_list_changes_nothing(void) {
  * earlier one went and its slot was reused. */
 void grapple_lets_go_of_the_oldest_shot(void) {
     Player *pl = shooter();
-    pl->shot_kind = SHOT_GRAPPLE;
-    pl->max_shots = 2;
+    pl->grapple = pl->double_shot = 1000;
     fire(pl);   /* slot 0 */
     fire(pl);   /* slot 1 */
     CHECK_INT(pl->active_shots, 2);
@@ -170,6 +180,56 @@ void shots_from_before_dying_dont_free_new_ones(void) {
     CHECK_INT(pl->active_shots, 1);
     fire(pl);   /* one shot at a time: nothing */
     CHECK_INT(g_world.shots[2].kind, -1);
+}
+
+static int shots_of(int mode, int kind) {
+    int n = 0;
+    for (int i = 0; i < MAX_SHOTS; i++) n += g_world.shots[i].kind == kind && g_world.shots[i].mode == mode;
+    return n;
+}
+
+/* The laser fires 3 bullets at a time, two shots of them in flight; with the double shot, 6. */
+void the_double_shot_doubles_the_lasers_bullets(void) {
+    Player *pl = shooter();
+    pl->laser = 1000;
+    fire(pl);
+    fire(pl);
+    fire(pl);   /* two shots out: nothing */
+    CHECK_INT(shots_of(SHOT_LASER, SHOT_HARPOON), 6);
+    pl = shooter();
+    pl->laser = pl->double_shot = 1000;
+    fire(pl);
+    CHECK_INT(shots_of(SHOT_LASER, SHOT_HARPOON), 6);
+    fire(pl);
+    fire(pl);
+    CHECK_INT(shots_of(SHOT_LASER, SHOT_HARPOON), 12);
+    CHECK_INT(pl->active_shots, 12);
+    CHECK_INT(shots_of(SHOT_RISING, SHOT_GRAPPLE) + shots_of(SHOT_RISING, SHOT_HARPOON), 0);
+}
+
+/* The laser and the grapple: each shot fires the bullets and a grapple, as
+ * fast as the bullets, while the player has room for another grapple. */
+void with_the_laser_and_the_grapple_both_fire(void) {
+    Player *pl = shooter();
+    pl->laser = pl->grapple = 1000;
+    fire(pl);
+    CHECK_INT(shots_of(SHOT_LASER, SHOT_HARPOON), 3);
+    CHECK_INT(shots_of(SHOT_RISING, SHOT_GRAPPLE), 1);
+    int grapple = -1;
+    for (int i = 0; i < MAX_SHOTS; i++)
+        if (g_world.shots[i].kind == SHOT_GRAPPLE) grapple = i;
+    CHECK_INT(g_world.shots[grapple].speed, 12);   /* the bullets' */
+    fire(pl);   /* more bullets; the grapple stays (one at a time) */
+    CHECK_INT(shots_of(SHOT_LASER, SHOT_HARPOON), 6);
+    CHECK_INT(shots_of(SHOT_RISING, SHOT_GRAPPLE), 1);
+    CHECK_INT(g_world.shots[grapple].hit, 0);
+    pl = shooter();
+    pl->laser = pl->grapple = pl->double_shot = 1000;   /* all three: 6 bullets and up to 2 grapples */
+    fire(pl);
+    fire(pl);
+    CHECK_INT(shots_of(SHOT_LASER, SHOT_HARPOON), 12);
+    CHECK_INT(shots_of(SHOT_RISING, SHOT_GRAPPLE), 2);
+    CHECK_INT(pl->active_shots, 14);
 }
 
 /* ------------------------------------------------------------ vibration */

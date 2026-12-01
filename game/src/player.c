@@ -12,7 +12,16 @@ enum {
     GRAPPLE_SECONDS = 48, DOUBLE_SHOT_SECONDS = 33, LASER_SECONDS = 18,
 };
 
-static int weapon_frames(int seconds) { return (seconds - g_session.difficulty) * 60; }
+int weapon_frames(int bonus) {
+    int seconds = bonus == BONUS_GRAPPLE ? GRAPPLE_SECONDS : bonus == BONUS_DOUBLE_SHOT ? DOUBLE_SHOT_SECONDS : LASER_SECONDS;
+    return (seconds - g_session.difficulty) * 60;
+}
+
+void player_weapons_tick(Player *pl) {
+    if (pl->grapple) pl->grapple--;
+    if (pl->double_shot) pl->double_shot--;
+    if (pl->laser) pl->laser--;
+}
 
 /* Floor at x for a player to start on: no wall under them or right beside them. */
 static bool start_clear(int x) {
@@ -97,52 +106,68 @@ void player_spawn(Player *pl, int p, int kind, int num_players) {
     pl->anim = 0;
     pl->x = player_start_x(kind, p, num_players);
     pl->y = PLAYER_FLOOR_Y;
-    pl->bonus_timer = 0;
-    pl->shot_kind = SHOT_HARPOON;
-    pl->laser = 0;
+    pl->grapple = pl->double_shot = pl->laser = 0;
     pl->active_shots = 0;
-    pl->max_shots = 1;
     pl->shield = SPAWN_SHIELD_FRAMES;
     pl->shield_frames = 0;
-    pl->bonus_frames = 0;
     pl->label_timer = 0;
 }
 
+/* A new shot, if there's room for it. */
+static void shot_fire(Player *pl, int p, int kind, int mode, int speed, int x, int y_bottom) {
+    int n = shot_alloc();
+    if (n == -1 || pl->active_shots >= MAX_PLAYER_SHOTS) return;
+    Shot *s = &g_world.shots[n];
+    pl->fire_latch = 1;
+    pl->shot_ids[pl->active_shots++] = n;
+    pl->anim = 0;
+    s->kind = kind;
+    s->player = p;
+    s->hit = 0;
+    s->mode = mode;
+    s->speed = speed;
+    s->x = s->left = x;
+    s->y_bottom = y_bottom;
+    s->y_top = y_bottom - 24;
+}
+
+enum { HARPOON_SPEED = 5, LASER_SPEED = 12 };
+/* Where the laser's bullets come from: the hat and both hands, then (with the double shot) further out. */
+static const int8_t laser_from[2 * LASER_BULLETS][2] = {{4, 0}, {-4, 8}, {12, 8}, {-12, 16}, {20, 16}, {4, 24}};
+
+/* Fire: harpoons (grapples with the grapple bonus), one at a time, two with
+ * the double shot; firing with a grapple out lets go of the oldest. With the
+ * laser, bullets (twice as many with the double shot), and a grapple with
+ * them while there's room for one, as fast as the bullets. */
 static void player_fire(Player *pl, int p) {
-    int per_fire = pl->laser ? 3 : 1;
-    if (pl->max_shots - pl->active_shots < per_fire) {
-        /* fire again with a grapple stuck in the ceiling: let go of it */
-        if (pl->shot_kind == SHOT_GRAPPLE && pl->laser == 0) g_world.shots[pl->shot_ids[0]].hit = 1;
+    int ropes = pl->double_shot ? 2 : 1, ropes_out = 0, bullets_out = 0, oldest_rope = -1;
+    for (int k = 0; k < pl->active_shots; k++) {
+        int id = pl->shot_ids[k];
+        if (g_world.shots[id].mode == SHOT_LASER) {
+            bullets_out++;
+        } else {
+            if (oldest_rope == -1) oldest_rope = id;
+            ropes_out++;
+        }
+    }
+    int kind = pl->grapple ? SHOT_GRAPPLE : SHOT_HARPOON;
+    if (pl->laser) {
+        int bullets = LASER_BULLETS * ropes;
+        if (bullets_out + bullets > bullets * LASER_SHOTS) return;
+        sound_play(SND_LASER, false);
+        pl->state = PLAYER_SHOOT_LASER;
+        for (int j = 0; j < bullets; j++)
+            shot_fire(pl, p, SHOT_HARPOON, SHOT_LASER, LASER_SPEED, pl->x + laser_from[j][0], pl->y + laser_from[j][1]);
+        if (pl->grapple && ropes_out < ropes) shot_fire(pl, p, SHOT_GRAPPLE, SHOT_RISING, LASER_SPEED, pl->x + 4, pl->y);
         return;
     }
-    sound_play(per_fire == 1 ? SND_SHOT : SND_LASER, false);
-    for (int j = 0; j < per_fire; j++) {
-        int n = shot_alloc();
-        if (n == -1) continue;
-        Shot *s = &g_world.shots[n];
-        pl->fire_latch = 1;
-        pl->shot_ids[pl->active_shots++] = n;
-        pl->anim = 0;
-        s->kind = pl->shot_kind;
-        s->player = p;
-        s->hit = 0;
-        if (!pl->laser) {
-            pl->state = PLAYER_SHOOT;
-            s->mode = SHOT_RISING;
-            s->speed = 5;
-        } else {
-            pl->state = PLAYER_SHOOT_LASER;
-            s->mode = SHOT_LASER;
-            s->speed = 12;
-        }
-        switch (j) {   /* the laser fires from the hat and both hands */
-        case 0: s->x = pl->x + 4; s->y_bottom = pl->y; break;
-        case 1: s->x = pl->x - 4; s->y_bottom = pl->y + 8; break;
-        case 2: s->x = pl->x + 12; s->y_bottom = pl->y + 8; break;
-        }
-        s->left = s->x;
-        s->y_top = s->y_bottom - 24;
+    if (ropes_out >= ropes) {
+        if (pl->grapple && oldest_rope != -1) g_world.shots[oldest_rope].hit = 1;   /* let go of it */
+        return;
     }
+    sound_play(SND_SHOT, false);
+    pl->state = PLAYER_SHOOT;
+    shot_fire(pl, p, kind, SHOT_RISING, HARPOON_SPEED, pl->x + 4, pl->y);
 }
 
 /* The list keeps the order the shots were fired in (a grapple let go of is
@@ -261,16 +286,11 @@ void player_collect(Player *pl) {
             break;
         case BONUS_GRAPPLE:
             sound_play(SND_BONUS, false);
-            if (pl->laser) break;
-            pl->shot_kind = SHOT_GRAPPLE;
-            if (pl->max_shots > 2) pl->max_shots = 2;
-            pl->bonus_timer = pl->bonus_frames = (int16_t)weapon_frames(GRAPPLE_SECONDS);
+            pl->grapple = (int16_t)weapon_frames(BONUS_GRAPPLE);
             break;
         case BONUS_DOUBLE_SHOT:
             sound_play(SND_BONUS, false);
-            if (pl->laser) break;
-            pl->max_shots = 2;
-            pl->bonus_timer = pl->bonus_frames = (int16_t)weapon_frames(DOUBLE_SHOT_SECONDS);
+            pl->double_shot = (int16_t)weapon_frames(BONUS_DOUBLE_SHOT);
             break;
         case BONUS_FREEZE:   /* every ball */
             sound_play(SND_FREEZE, false);
@@ -284,9 +304,7 @@ void player_collect(Player *pl) {
             break;
         case BONUS_LASER:
             sound_play(SND_BONUS, false);
-            pl->laser = 1;
-            pl->max_shots = 6;
-            pl->bonus_timer = pl->bonus_frames = (int16_t)weapon_frames(LASER_SECONDS);
+            pl->laser = (int16_t)weapon_frames(BONUS_LASER);
             break;
         case BONUS_SPLIT:   /* every ball that can be split */
             sound_play(SND_BONUS, false);

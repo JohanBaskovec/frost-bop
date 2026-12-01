@@ -287,11 +287,7 @@ static void players_update(Round *r) {
         Player *pl = &g_world.players[p];
         if (pl->label_timer) pl->label_timer--;
         if (pl->freeze_timer) pl->freeze_timer--;
-        if (pl->bonus_timer && --pl->bonus_timer == 0) {
-            pl->shot_kind = SHOT_HARPOON;
-            pl->laser = 0;
-            pl->max_shots = 1;
-        }
+        player_weapons_tick(pl);
         uint8_t keys = input_read(p);
         if (keys & INPUT_ESCAPE) g_session.quit = 1;
         player_update(pl, p, keys);
@@ -534,8 +530,8 @@ uint32_t game_state_hash(void) {
     for (int p = 0; p < MAX_PLAYERS; p++) {
         const Player *pl = &g_world.players[p];
         HASH(h, pl->state), HASH(h, pl->anim), HASH(h, pl->score), HASH(h, pl->x), HASH(h, pl->y), HASH(h, pl->dir);
-        HASH(h, pl->bonus_timer), HASH(h, pl->shot_kind), HASH(h, pl->active_shots), HASH(h, pl->max_shots);
-        HASH(h, pl->laser), HASH(h, pl->shot_ids), HASH(h, pl->lives), HASH(h, pl->dead), HASH(h, pl->shield);
+        HASH(h, pl->grapple), HASH(h, pl->double_shot), HASH(h, pl->laser), HASH(h, pl->active_shots);
+        HASH(h, pl->shot_ids), HASH(h, pl->lives), HASH(h, pl->dead), HASH(h, pl->shield);
         HASH(h, pl->dying), HASH(h, pl->fall_y), HASH(h, pl->fall_vy), HASH(h, pl->fire_latch), HASH(h, pl->hit);
     }
     return h;

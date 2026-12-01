@@ -68,7 +68,7 @@ enum {
     HEAD_H = 66,              /* the player's sprite, above their feet */
     BADGES_Y = 464,           /* the badges' middle at the bottom */
     BADGE_STEP = 24,
-    MAX_BADGES = 4,           /* at once: shield, grapple, double shot, freeze (the laser goes instead of the two) */
+    MAX_BADGES = 5,           /* at once: shield, grapple, double shot, laser, freeze */
 };
 static const int8_t quarter[MAX_PLAYERS] = {0, 3, 1, 2};
 
@@ -86,14 +86,10 @@ static bool label_at(const Player *pl, int *x, int *y) {
 /* A player's badges at the bottom: bonuses and how much of their time is gone (0..1). */
 static int badges_of(const Player *pl, int16_t *bonus, double *gone) {
     int n = 0;
-    double weapon = pl->bonus_frames > 0 ? 1.0 - (double)pl->bonus_timer / pl->bonus_frames : 0.0;
     if (pl->shield && pl->shield_frames) bonus[n] = BONUS_SHIELD, gone[n++] = 1.0 - (double)pl->shield / pl->shield_frames;
-    if (pl->laser) {
-        bonus[n] = BONUS_LASER, gone[n++] = weapon;
-    } else {
-        if (pl->shot_kind == SHOT_GRAPPLE) bonus[n] = BONUS_GRAPPLE, gone[n++] = weapon;
-        if (pl->max_shots == 2) bonus[n] = BONUS_DOUBLE_SHOT, gone[n++] = weapon;
-    }
+    const int16_t weapons[][2] = {{BONUS_GRAPPLE, pl->grapple}, {BONUS_DOUBLE_SHOT, pl->double_shot}, {BONUS_LASER, pl->laser}};
+    for (int i = 0; i < 3; i++)
+        if (weapons[i][1]) bonus[n] = weapons[i][0], gone[n++] = 1.0 - (double)weapons[i][1] / weapon_frames(weapons[i][0]);
     if (pl->freeze_timer) bonus[n] = BONUS_FREEZE, gone[n++] = 1.0 - (double)pl->freeze_timer / FREEZE_FRAMES;
     return n;
 }

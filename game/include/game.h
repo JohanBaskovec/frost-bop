@@ -43,18 +43,25 @@ enum { HARPOON_STUCK_FRAMES = 15, GRAPPLE_STUCK_FRAMES = 300 };   /* in the ceil
 
 /* A player. */
 enum { MAX_PLAYERS = 4 };
+enum {
+    LASER_BULLETS = 3,      /* per shot (twice that with the double shot) */
+    LASER_SHOTS = 2,        /* shots of the laser in flight at a time */
+    MAX_PLAYER_SHOTS = 2 * LASER_BULLETS * LASER_SHOTS + 2,   /* (and two grapples) */
+};
 typedef struct {
     int32_t state;          /* PLAYER_* (one bit set) */
     int32_t anim;           /* frames spent in the state */
     int32_t score;
     int16_t x, y;           /* feet, centre */
     int16_t dir;            /* -1 left, 1 right */
-    int16_t bonus_timer;    /* frames until the weapon bonus runs out */
-    int16_t shot_kind;      /* Shot.kind of new shots */
+    /* the weapon bonuses: frames until each runs out (0: none). They add up:
+     * the double shot doubles the harpoons (or grapples) and the laser's
+     * bullets; with the laser and the grapple, each shot fires both. */
+    int16_t grapple;        /* the harpoons are grapples (they stay in the ceiling) */
+    int16_t double_shot;    /* two harpoons at a time, or the laser's bullets doubled */
+    int16_t laser;          /* bullets instead of harpoons, LASER_BULLETS per shot */
     int16_t active_shots;
-    int16_t max_shots;      /* 1, 2 with double shot / grapple, 6 with the laser */
-    int16_t laser;          /* laser bonus: 3 shots at a time */
-    int16_t shot_ids[16];   /* the shots in flight */
+    int16_t shot_ids[MAX_PLAYER_SHOTS];   /* the shots in flight, in the order they were fired */
     int16_t lives;
     int16_t dead;           /* out of lives */
     int16_t shield;         /* frames of invulnerability left */
@@ -66,8 +73,7 @@ typedef struct {
     /* only shown (game_state_hash leaves them out) */
     int16_t label;          /* the bonus last picked up (BONUS_SHIELD..BONUS_SPLIT): over the head... */
     int16_t label_timer;    /* ...for this many more frames (LABEL_FRAMES) */
-    int16_t bonus_frames;   /* bonus_timer when the weapon was picked up: the HUD's clock */
-    int16_t shield_frames;  /* the same for the shield bonus; 0: the shield after a start or a life lost */
+    int16_t shield_frames;  /* the shield's frames when it was picked up (the HUD's clock); 0: the shield after a start or a life lost */
     int16_t freeze_timer;   /* frames until the balls this player froze thaw (0: someone else froze them since) */
 } Player;
 enum { LABEL_FRAMES = 90 };
@@ -150,7 +156,7 @@ enum { LEVEL_SPLIT_START = 9, LEVEL_RIGHT_START = 21 };   /* kinds with their ow
 
 /* ------------------------------------------------------------- objects */
 #define MAX_BALLS 64
-#define MAX_SHOTS 24   /* (4 players with the laser's 6) */
+#define MAX_SHOTS (MAX_PLAYERS * MAX_PLAYER_SHOTS)
 #define MAX_BONUSES 16
 #define MAX_POPUPS 8
 #define MAX_SPARKLES 16
@@ -417,6 +423,10 @@ void player_update(Player *pl, int p, uint8_t keys);
 void player_show_weapon(bool playing);
 /* Bonuses under the player's feet (dead players still collect them). */
 void player_collect(Player *pl);
+/* A frame of the weapon bonuses: each runs out on its own. */
+void player_weapons_tick(Player *pl);
+/* How long a weapon bonus (BONUS_GRAPPLE, BONUS_DOUBLE_SHOT, BONUS_LASER) lasts, in frames, at this difficulty. */
+int weapon_frames(int bonus);
 /* One of the player's shots went: take it off their list of shots in flight. */
 void player_forget_shot(Player *pl, int shot);
 /* Dying, respawning and shield sparkles. Returns false for a player who is out of the game. */

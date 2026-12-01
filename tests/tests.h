@@ -65,7 +65,9 @@ void player_hit_test_uses_the_corners(void);
 void player_ignores_free_ball_slots(void);
 void bonus_is_collected_under_the_feet_only(void);
 void weapon_bonuses_last_less_on_harder_levels(void);
-void laser_ignores_other_weapon_bonuses(void);
+void weapon_bonuses_add_up_and_run_out_one_by_one(void);
+void the_double_shot_doubles_the_lasers_bullets(void);
+void with_the_laser_and_the_grapple_both_fire(void);
 void freeze_bonus_freezes_every_ball(void);
 void split_bonus_splits_every_ball_once(void);
 void points_bonus_scores_and_shows_a_popup(void);
@@ -226,7 +228,9 @@ void the_fire_button_shows_the_laser_while_the_player_has_it(void);
     /* test_player.c */ \
     T(bonus_is_collected_under_the_feet_only) \
     T(weapon_bonuses_last_less_on_harder_levels) \
-    T(laser_ignores_other_weapon_bonuses) \
+    T(weapon_bonuses_add_up_and_run_out_one_by_one) \
+    T(the_double_shot_doubles_the_lasers_bullets) \
+    T(with_the_laser_and_the_grapple_both_fire) \
     T(freeze_bonus_freezes_every_ball) \
     T(split_bonus_splits_every_ball_once) \
     T(points_bonus_scores_and_shows_a_popup) \

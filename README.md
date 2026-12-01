@@ -41,11 +41,18 @@ goes back (and quits from the main screen). Lines in green are only text
 for now (COMMENCER until the other player is ready). The menu has its
 sounds: moving to an item, picking one, and quitting.
 
+The weapon bonuses add up, each with its own time: the grapple (harpoons
+that stay in the ceiling a while), the double shot (two harpoons at a
+time) and the laser (three bullets per shot). With the double shot, the
+laser fires six bullets; with the grapple, each laser shot also fires a
+grapple, as fast as the bullets. Picking up a weapon again starts its time
+again.
+
 In a game, picking up a bonus shows its badge and name over the player's
 head for a moment (BOUCLIER, GRAPPIN, DOUBLE TIR, GELEE, LASER, DIVISION).
 The bottom of the screen has a quarter per player (in the order of the
 scores at the top: 1, 3, 4, 2), with a badge for each bonus they have:
-the shield, the grapple, the double shot or the laser, and the freeze
+the shield, the grapple, the double shot, the laser and the freeze
 (the player's who picked it up). Each badge grows darker clockwise, like
 a clock, as its time runs out.
 
